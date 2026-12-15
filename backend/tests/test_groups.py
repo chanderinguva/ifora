@@ -1,6 +1,6 @@
 """Group CRUD and membership."""
 
-from tests.conftest import make_user
+from tests.conftest import Api, make_user
 
 
 def test_group_crud(admin):
@@ -46,6 +46,22 @@ def test_deleting_adder_keeps_other_members(super_admin, db):
     a.post(f"/admin/groups/{gid}/members", {"user_id": u.id})
     assert super_admin.delete(f"/admin/users/{helper.id}").status_code == 200
     assert len(super_admin.get(f"/admin/groups/{gid}").json()["members"]) == 1
+
+
+def test_read_only_group_admin_can_read_but_not_change_existing_group(db, super_admin):
+    reader = make_user(db, "group-reader@example.com", admin=True, roles=["read_only_admin"])
+    api = Api()
+    assert api.login(reader.email).status_code == 200
+    created = super_admin.post("/admin/groups", {"name": "Review Group", "description": "Original"})
+    assert created.status_code == 201
+    path = f"/admin/groups/{created.json()['id']}"
+    before = api.get(path)
+    assert before.status_code == 200
+    assert api.patch(path, {"description": "Changed"}).status_code == 403
+    assert api.delete(path).status_code == 403
+    after = super_admin.get(path)
+    assert after.status_code == 200
+    assert after.json()["description"] == before.json()["description"] == "Original"
 
 
 def test_group_validation(admin):
