@@ -162,6 +162,8 @@ def test_role_scoping_app_admin_can_decide_group_admin_cannot(db, super_admin, m
     gaa = Api(); assert gaa.login(ga.email).status_code == 200
     assert super_admin.put(f"/admin/roles/users/{ga.id}", {"roles": ["group_admin"]}).status_code == 200
     assert gaa.get(A).status_code == 403 and gaa.post(f"{A}/{rid}/approve", {}).status_code == 403
+    assert [r["status"] for r in member.get(R + "/requests").json()["items"]] == ["pending"]
+    assert member.get("/me/apps").json()["items"] == []
     assert super_admin.put(f"/admin/roles/users/{ga.id}", {"roles": ["app_admin"]}).status_code == 200
     assert gaa.get(A).status_code == 200
     assert gaa.post(f"{A}/{rid}/approve", {}).status_code == 200
