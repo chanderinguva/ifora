@@ -399,7 +399,7 @@ def apply_user_update(ctx: Ctx, user: User, data: dict) -> None:
         action = AuditAction.SCIM_USER_ACTIVATED
         retention.clear_deactivation(db, user)
     elif data["active"] is False and user.status != "deprovisioned":
-        lifecycle.set_status(db, user, "deprovisioned", ctx.request, None, audit=False)  # also leaves every group
+        lifecycle.set_status(db, user, "deprovisioned", ctx.request, None, audit=False, source=("scim_token", ctx.token.id))
         changed.append("active")
         action = AuditAction.SCIM_USER_DEACTIVATED
         _deactivate_side_effects(db, user)
@@ -455,7 +455,7 @@ def delete_user(uid: str, request: Request, ctx: Ctx = Depends(get_ctx)):
     cur_ext = _ext_ids(db, "user", [user.id]).get(user.id)
     check_if_match(request, mapping.user_meta(user, cur_ext)["version"])
     if user.status != "deprovisioned":
-        lifecycle.set_status(db, user, "deprovisioned", request, None, audit=False)
+        lifecycle.set_status(db, user, "deprovisioned", request, None, audit=False, source=("scim_token", ctx.token.id))
         user.updated_at = datetime.now(timezone.utc)
         _deactivate_side_effects(db, user)
         db.flush()
@@ -548,7 +548,10 @@ def _name_taken(db: Session, name: str, exclude_id: Optional[int]) -> bool:
 
 def _sync_members(ctx: Ctx, g: Group, public_ids: List[str]) -> Dict[str, int]:
     """Make the membership equal to `public_ids`. Rule-created memberships cannot be removed (409, nothing applied)."""
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
     db = ctx.db
+    withdrawal.lock(db)
     if any("\x00" in i for i in public_ids):
         raise invalid_value("A member refers to an unknown user")
     users = db.query(User).filter(User.public_id.in_(public_ids)).all() if public_ids else []
@@ -570,6 +573,7 @@ def _sync_members(ctx: Ctx, g: Group, public_ids: List[str]) -> Dict[str, int]:
         audit(db, AuditAction.SCIM_GROUP_MEMBER_ADDED, ctx.request, ctx.token, g.id, "group", {"user_id": uid})
     if gone:
         db.execute(delete(assoc).where(assoc.c.group_id == g.id, assoc.c.user_id.in_(gone), assoc.c.rule_id.is_(None)))
+        withdrawal.recheck_group(db, g.id, gone, "scim_group_membership_removed", ctx.request, source=("scim_token", ctx.token.id))
         for uid in gone:
             audit(db, AuditAction.SCIM_GROUP_MEMBER_REMOVED, ctx.request, ctx.token, g.id, "group", {"user_id": uid})
     if added or gone:
@@ -686,8 +690,16 @@ def delete_group(gid: str, request: Request, ctx: Ctx = Depends(get_ctx)):
     check_if_match(request, tag)
     if db.execute(select(group_rules.rule_targets.c.rule_id).where(group_rules.rule_targets.c.group_id == g.id)).first():
         raise mutability("This group is the target of a group rule and cannot be deleted through SCIM", 409)
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
+    withdrawal.lock(db)
     name, gid_int = g.name, g.id
+    apps = withdrawal.group_apps(db, g.id)
+    affected = [u.id for u in g.members] if apps else []
     db.delete(g)
+    db.flush()
+    for app_id in sorted(set(apps)):
+        withdrawal.recheck_app(db, app_id, affected, "scim_group_deleted", request, source=("scim_token", ctx.token.id))
     audit(db, AuditAction.SCIM_GROUP_DELETED, request, ctx.token, gid_int, "group", {"name": name})
     _commit(db)
     return Response(status_code=204)

@@ -115,6 +115,10 @@ def _add_to_group(rc: RunCtx, cfg: dict):
 
 
 def _remove_from_group(rc: RunCtx, cfg: dict):
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
+    if not rc.dry:
+        withdrawal.lock(rc.db)
     user, group = _user(rc, cfg), _group(rc, cfg)
     if role_group_ids(rc.db, [group.id]):
         raise StepError("this group carries administrator roles; recipes cannot change who is in it")
@@ -132,6 +136,7 @@ def _remove_from_group(rc: RunCtx, cfg: dict):
             user_group_association.c.user_id == user.id, user_group_association.c.group_id == group.id
         ))
         group_rules._recount(rc.db, group.id)
+        withdrawal.recheck_group(rc.db, group.id, [user.id], "recipe_group_membership_removed", source=("recipe", rc.recipe_id))
         audit_as_recipe(rc, AuditAction.GROUP_MEMBER_REMOVED, group.id, "group", {"user_id": user.id})
     return inp, out
 
@@ -170,7 +175,7 @@ def _set_status(rc: RunCtx, cfg: dict, status: str):
         raise StepError("recipes cannot change administrator accounts")
     changed = user.status != status
     if changed and not rc.dry:
-        lifecycle.set_status(rc.db, user, status, None, None, audit=False)
+        lifecycle.set_status(rc.db, user, status, None, None, audit=False, source=("recipe", rc.recipe_id))
         audit_as_recipe(rc, AuditAction.USER_DEACTIVATED if status == "deprovisioned" else AuditAction.USER_ACTIVATED,
                         user.id, "user", {"changed": {"status": status}})
     return {"user_id": user.id}, {"user_id": user.id, "changed": changed}

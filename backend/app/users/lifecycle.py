@@ -30,11 +30,16 @@ def normalize(value: str) -> str:
     return LEGACY.get(value, value)
 
 
-def set_status(db: Session, user: User, new: str, request=None, actor: Optional[User] = None, *, audit: bool = True) -> dict:
+def set_status(db: Session, user: User, new: str, request=None, actor: Optional[User] = None, *, audit: bool = True,
+               source=None) -> dict:
     """Move a user to `new`. Returns what happened; the caller commits. A no-op when the status is unchanged."""
     new = normalize(new)
     if new not in STATUSES:
         raise ValueError(f"unknown status '{new}'")
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
+    if new in (UserStatus.SUSPENDED.value, DEPROVISIONED):
+        withdrawal.lock(db)
     old = user.status
     if old == new:
         return {"changed": False, "old": old, "new": new, "groups_removed": 0, "sessions_revoked": 0}
@@ -46,6 +51,8 @@ def set_status(db: Session, user: User, new: str, request=None, actor: Optional[
     else:
         result["sessions_revoked"] = revoke_user_sessions(db, user.id)
     db.flush()
+    if new in (UserStatus.SUSPENDED.value, DEPROVISIONED):
+        withdrawal.revoke_user(db, user.id, f"user_{new}", request, actor, source=source)
     if new == DEPROVISIONED:
         result["groups_removed"] = group_rules.remove_all_memberships(db, user, request, actor)
     group_rules.evaluate_user(db, user, request, actor)

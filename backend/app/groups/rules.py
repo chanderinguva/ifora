@@ -218,6 +218,10 @@ def _recount(db: Session, group_id: int) -> None:
 
 def _reconcile(db: Session, rule: GroupRule, user: User, should_be_member: bool, request, actor) -> Dict[str, int]:
     """Make this user's rule-managed memberships agree with the rule. Never touches manual memberships."""
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
+    if not should_be_member:
+        withdrawal.lock(db)
     added = removed = 0
     for gid in rule.target_ids(db):
         row = db.execute(
@@ -244,6 +248,7 @@ def _reconcile(db: Session, rule: GroupRule, user: User, should_be_member: bool,
                 user_group_association.c.user_id == user.id, user_group_association.c.group_id == gid,
                 user_group_association.c.rule_id == rule.id,
             ))
+            withdrawal.recheck_group(db, gid, [user.id], "group_rule_membership_removed", request, actor, source=("group_rule", rule.id))
             record(db, AuditAction.GROUP_MEMBER_REMOVED, request, actor, gid, "group", {"user_id": user.id, "via_rule": rule.id})
             _recount(db, gid)
             removed += 1
@@ -319,6 +324,9 @@ def sync_pending_all() -> int:
 
 def strip_rule_memberships(db: Session, rule: GroupRule, request=None, actor=None) -> int:
     """Remove every membership this rule created (deactivate/delete)."""
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
+    withdrawal.lock(db)
     rule.sync_state = "idle"
     rows = db.execute(
         select(user_group_association.c.user_id, user_group_association.c.group_id).where(
@@ -327,6 +335,7 @@ def strip_rule_memberships(db: Session, rule: GroupRule, request=None, actor=Non
     ).all()
     db.execute(delete(user_group_association).where(user_group_association.c.rule_id == rule.id))
     for uid, gid in rows:
+        withdrawal.recheck_group(db, gid, [uid], "group_rule_membership_removed", request, actor, source=("group_rule", rule.id))
         record(db, AuditAction.GROUP_MEMBER_REMOVED, request, actor, gid, "group", {"user_id": uid, "via_rule": rule.id})
     for gid in {g for _, g in rows}:
         _recount(db, gid)

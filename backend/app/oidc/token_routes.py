@@ -3,6 +3,7 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
@@ -62,11 +63,17 @@ async def token(request: Request, db: Session = Depends(get_db)):
 
 async def _token(request: Request, db: Session):
     ident = ratelimit.client_ip(request)
-    ratelimit.check("oauth_token", ident, settings.RATE_LIMIT_TOKEN_FAILURES)  # failures only are counted below
+    await run_in_threadpool(ratelimit.check, "oauth_token", ident, settings.RATE_LIMIT_TOKEN_FAILURES)
+    content_type = (request.headers.get("content-type") or "").lower()
+    # Form parsing needs the event loop. SQLAlchemy, signing and advisory lock waits do not.
+    pairs = (await request.form()).multi_items() if content_type.startswith(FORM) else None
+    return await run_in_threadpool(_token_grant, request, db, pairs, ident)
+
+
+def _token_grant(request: Request, db: Session, pairs, ident: str):
     try:
-        if not (request.headers.get("content-type") or "").lower().startswith(FORM):
+        if pairs is None:
             raise tokens.TokenError("invalid_request", f"Content-Type must be {FORM}")
-        pairs = (await request.form()).multi_items()
         form = dict(pairs)
         if len(pairs) != len(form):
             raise tokens.TokenError("invalid_request", "repeated parameter")

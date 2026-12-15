@@ -131,12 +131,27 @@ def exchange_code(db: Session, client: OIDCClient, form: Dict[str, str], audit) 
         db.commit()  # the code stays burned
         raise
 
-    body = build_tokens(db, client, user, scopes=row.scopes, auth_time=row.auth_time, amr=row.amr, nonce=row.nonce)
+    user_id, client_id = user.id, client.id
+    body = build_tokens(db, client, user, scopes=row.scopes, auth_time=row.auth_time, amr=row.amr, nonce=row.nonce,
+                        before_persist=lambda: check_current_entitlement(db, client_id, user_id))
     if "offline_access" in row.scopes and "refresh_token" in client.grant_types:
         from backend.app.oidc import refresh
 
         body["refresh_token"] = refresh.issue_family(db, client, user, row, row.scopes)
     return body, user
+
+
+def check_current_entitlement(db: Session, client_id: int, user_id: int) -> None:
+    from backend.app.applications.entitlement import sign_on_denied
+    from backend.app.oidc.entitlement_revocation import lock
+
+    lock(db)
+    # Avoid stale identity-map objects after waiting on a concurrent entitlement mutation.
+    db.expire_all()
+    active_user, active_client = db.get(User, user_id), db.get(OIDCClient, client_id)
+    if (active_user is None or active_user.status != "active" or active_client is None
+            or active_client.status != "active" or sign_on_denied(db, active_client, active_user.id)):
+        raise TokenError("invalid_grant", "access has been withdrawn")
 
 
 OPAQUE_PREFIX = "idf_at_"
@@ -168,7 +183,8 @@ def mint_access(db: Session, client: OIDCClient, *, sub: str, user_id: Optional[
     return (jwt_, lambda: None) if defer else jwt_
 
 
-def build_tokens(db: Session, client: OIDCClient, user: User, *, scopes, auth_time, amr, nonce: Optional[str]) -> Dict:
+def build_tokens(db: Session, client: OIDCClient, user: User, *, scopes, auth_time, amr, nonce: Optional[str],
+                 before_persist=None) -> Dict:
     t = int(datetime.now(timezone.utc).timestamp())
     tenant = db.get(Tenant, user.tenant_id)
     auth_ts = int(auth_time.timestamp())
@@ -183,7 +199,9 @@ def build_tokens(db: Session, client: OIDCClient, user: User, *, scopes, auth_ti
     if nonce:
         idc["nonce"] = nonce
     id_token = keys.sign_jwt(db, idc)
-    store_access()  # after signing: key handling may commit or roll back the transaction
+    if before_persist is not None:
+        before_persist()  # signing can end the transaction; acquire the guard only after signing
+    store_access()
     return {
         "access_token": access, "token_type": "Bearer", "expires_in": settings.OIDC_ACCESS_TOKEN_TTL_SECONDS,
         "id_token": id_token, "scope": " ".join(scopes),

@@ -113,7 +113,20 @@ def rotate(db: Session, client: OIDCClient, form: Dict[str, str], audit: Audit) 
         raise
 
     # Signing may end the transaction (key rotation bookkeeping), so sign first and write the successor afterwards.
-    body = tokens.build_tokens(db, client, user, scopes=scopes, auth_time=row.auth_time, amr=row.amr, nonce=None)
+    row_id, user_id, client_id = row.id, user.id, client.id
+    original_scopes = set(row.scopes)
+
+    def before_persist():
+        tokens.check_current_entitlement(db, client_id, user_id)
+        state = db.query(RefreshToken.revoked_at, RefreshToken.expires_at, RefreshToken.absolute_expires_at).filter_by(id=row_id).first()
+        if state is None or state.revoked_at is not None or min(state.expires_at, state.absolute_expires_at) <= now():
+            raise tokens.TokenError("invalid_grant", "access has been withdrawn")
+        current_consent = get_consent(db, user_id, db.get(OIDCClient, client_id))
+        if current_consent is None or not original_scopes <= set(current_consent.scopes) or "offline_access" not in client.allowed_scopes:
+            raise tokens.TokenError("invalid_grant", "access has been withdrawn")
+
+    body = tokens.build_tokens(db, client, user, scopes=scopes, auth_time=row.auth_time, amr=row.amr, nonce=None,
+                               before_persist=before_persist)
     new_raw = _add(db, family=row.family_id, parent=row.id, code_id=row.code_id, client=client, user_id=user.id, scopes=scopes,
                    auth_time=row.auth_time, amr=row.amr, absolute=row.absolute_expires_at)
     body["refresh_token"] = new_raw

@@ -309,11 +309,15 @@ def sync_app(app_id: int, request: Request, db: Session = Depends(get_db), actor
 def deprovision_all(app_id: int, request: Request, db: Session = Depends(get_db), actor: User = Depends(require_admin)):
     """Remove every assignment and queue the work: each provisioned account is deactivated/deleted per the app's policy.
     Keep the app turned on until the queue is empty; delete it afterwards."""
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
+    withdrawal.lock(db)
     a = _get(db, app_id)
     if not a.enabled:
         raise HTTPException(status_code=409, detail="Turn the application on first so the changes can be sent")
     removed = db.query(ApplicationAssignment).filter(ApplicationAssignment.application_id == a.application_id).delete(synchronize_session=False)
     db.flush()
+    withdrawal.recheck_app(db, a.application_id, None, "assignments_cleared", request, actor)
     queued = service.queue_full_sync(db, a)
     record(db, AuditAction.PROVISIONING_SYNC_REQUESTED, request, actor, a.id, "provisioning_app", {**queued, "deprovision_all": True, "assignments_removed": removed})
     db.commit()
@@ -384,6 +388,9 @@ def add_assignment(app_id: int, body: AssignBody, request: Request, db: Session 
 
 @router.delete("/{app_id}/assignments/{assignment_id}")
 def remove_assignment(app_id: int, assignment_id: int, request: Request, db: Session = Depends(get_db), actor: User = Depends(require_admin)):
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
+    withdrawal.lock(db)
     a = _get(db, app_id)
     x = db.get(ApplicationAssignment, assignment_id)
     if x is None or x.application_id != a.application_id:
@@ -392,6 +399,7 @@ def remove_assignment(app_id: int, assignment_id: int, request: Request, db: Ses
     gid, uid = x.group_id, x.user_id
     db.delete(x)
     db.flush()
+    withdrawal.recheck_app(db, a.application_id, affected, "assignment_removed", request, actor)
     if a.enabled:
         for u in affected:
             service.queue(db, a.id, "user", user_id=u)  # the worker re-evaluates: still entitled elsewhere, or deprovision
