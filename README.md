@@ -346,6 +346,14 @@ Images are tagged with the first 12 characters of the commit (`ghcr.io/<owner>/i
 
 Verified on a scratch database: backup, restore (empty target, refusal on a non-empty one, `--force`, tampered and corrupt dumps, an interrupted restore) and `alembic downgrade`/`upgrade` between 0056 and 0055. `scripts/restore-drill.sh` rehearses the whole cycle in throwaway compose projects (`ifora-drill-*`, no host ports, never your real volumes): it populates a database through the API, backs it up, restores into an empty stack, signs in on the restored data, checks that a second restore is refused, and then follows steps 2 to 5 with two real release images (downgrade with the newer image, run the older one). `scripts/ci-deploy.sh` itself is not part of the drill because it only targets the real stacks, so step 5 is the one part not rehearsed. Run it with `IFORA_DRILL_API_IMAGE=<image> IFORA_DRILL_OLD_IMAGE=<older image> scripts/restore-drill.sh`.
 
+### Recovery evidence checklist (IFORA-39)
+
+- **Pre-release validation:** Record the release commit and expected database revision, whether the backup checksum matched, and whether an isolated copy restored and upgraded. List any application checks not run. This is release evidence, not a recovery-time or data-loss measurement.
+- **Disposable restore drill:** Record the test date, commit, database revision, synthetic dataset size, and recovery time from the start of the restore through readiness and a successful sign-in. Compare the timestamp of the last synthetic write before the simulated outage with the newest write recovered to measure the simulated data-loss window. Record rollback separately as passed, failed, or not exercised.
+- **Production recovery:** Report the production recovery time objective (RTO) and recovery point objective (RPO) separately from observed recovery time and data loss. Do not substitute disposable timings or a successful backup check for measured production evidence. Mark measurements not taken as unmeasured.
+
+Keep backup locations, credentials and user data out of shared evidence.
+
 ### Credential lifecycle status (IFORA-31)
 
 - **Recipe and provisioning encryption (Fernet):** New writes use the current key. Reads can use the current or previous key during overlap. A successful startup or read does not show that all stored records have been rewritten. Do not retire the previous key on that evidence alone.
