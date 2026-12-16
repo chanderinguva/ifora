@@ -140,3 +140,50 @@ def test_permissions(db, member):
     b = Api()
     b.login(app.email)
     assert b.get("/admin/users/export.csv").status_code == 200 and b.post("/admin/users/import", {"csv": HEAD}).status_code == 403
+
+
+def test_preview_id_is_stable_and_allows_the_unchanged_import(admin, db):
+    text = HEAD + "Plan,Fresh,plan.fresh,plan.fresh@example.com,Employee,,\r\n"
+    first = imp(admin, text)
+    assert first.status_code == 200
+    plan_id = first.json()["plan_id"]
+    assert len(plan_id) == 64
+    assert imp(admin, text).json()["plan_id"] == plan_id
+    assert db.query(User).filter_by(email="plan.fresh@example.com").count() == 0
+    applied = imp(admin, text, dry_run=False, plan_id=plan_id)
+    assert applied.status_code == 200 and applied.json()["created"] == 1
+    assert db.query(User).filter_by(email="plan.fresh@example.com").one().status == "staged"
+
+
+def test_changed_directory_eligibility_rejects_the_entire_preview_before_creating_users(admin, db):
+    text = HEAD + (
+        "Plan,One,plan.one,plan.one@example.com,Employee,,\r\n"
+        "Plan,Two,plan.two,plan.two@example.com,Employee,,\r\n"
+    )
+    preview = imp(admin, text).json()
+    assert preview["valid"] == 2
+    make_user(db, "plan.one@example.com")
+    audits_before = db.query(AuditEvent).filter_by(action="USERS_IMPORTED").count()
+    rejected = imp(admin, text, dry_run=False, plan_id=preview["plan_id"])
+    assert rejected.status_code == 409
+    assert rejected.json()["detail"] == "The import preview is out of date. Check the file again."
+    assert db.query(User).filter_by(email="plan.two@example.com").count() == 0
+    assert db.query(AuditEvent).filter_by(action="USERS_IMPORTED").count() == audits_before
+
+
+def test_group_resolution_and_invite_choice_are_part_of_the_preview(admin, db):
+    group = Group(name="Preview Group")
+    db.add(group)
+    db.commit()
+    text = HEAD + "Plan,Group,plan.group,plan.group@example.com,Employee,,Preview Group\r\n"
+    preview = imp(admin, text).json()
+    assert preview["valid"] == 1
+    assert imp(admin, text, dry_run=False, plan_id=preview["plan_id"], send_invite=True).status_code == 409
+
+    # The same name still resolves, but now to a different group than was previewed.
+    group.name = "Former Preview Group"
+    db.add(Group(name="Preview Group"))
+    db.commit()
+    assert imp(admin, text).json()["valid"] == 1
+    assert imp(admin, text, dry_run=False, plan_id=preview["plan_id"]).status_code == 409
+    assert db.query(User).filter_by(email="plan.group@example.com").count() == 0

@@ -6,6 +6,8 @@ group guards, audit) applies. New accounts are invited by email, or left staged 
 """
 
 import hashlib
+import hmac
+import json
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -96,6 +98,7 @@ def import_columns(db: Session = Depends(get_db), _: User = Depends(require_admi
 class ImportBody(BaseModel):
     csv: str = Field(..., max_length=csvio.MAX_BYTES)
     dry_run: bool = True
+    plan_id: Optional[str] = Field(None, max_length=128, description="Preview ID from a matching dry run, if used")
     send_invite: bool = False   # email each new user a set-password link; otherwise they are left staged
     allow_repeat: bool = False  # import a file that was already imported (otherwise refused, to stop double imports)
 
@@ -106,6 +109,7 @@ def _msgs(e: ValidationError) -> List[str]:
 
 def _plan(db: Session, row: Dict[str, str], keys: List[str], seen_email: set, seen_user: set, groups_by_name: Dict[str, Group]) -> Dict[str, Any]:
     errors: List[str] = []
+    profile = {}
     attrs = {k: row[k] for k in keys if row.get(k, "") != ""}
     group_ids: List[int] = []
     for name in [g.strip() for g in row.get(csvio.GROUPS, "").split(";") if g.strip()]:
@@ -124,7 +128,7 @@ def _plan(db: Session, row: Dict[str, str], keys: List[str], seen_email: set, se
         body = None
     if body is not None:
         try:
-            _clean_attrs(db, {"user_type": profile_catalog.DEFAULT_USER_TYPE, **body.profile_attributes}, {})
+            profile = _clean_attrs(db, {"user_type": profile_catalog.DEFAULT_USER_TYPE, **body.profile_attributes}, {})
         except HTTPException as e:
             errors.append(str(e.detail))
         if body.username and body.username in naming.RESERVED:
@@ -144,7 +148,29 @@ def _plan(db: Session, row: Dict[str, str], keys: List[str], seen_email: set, se
             elif db.query(User.id).filter(func.lower(User.username) == body.username).first():
                 errors.append("username: already in use (existing users are not changed by import)")
             seen_user.add(body.username)
-    return {"ok": not errors, "errors": errors, "body": body}
+    return {"ok": not errors, "errors": errors, "body": body, "profile": profile}
+
+
+def _preview_id(db: Session, actor: User, command: ImportBody, digest: str, plans: list, email_configured: bool) -> str:
+    """Sign the pre-write eligibility snapshot, not an authorization or reservation."""
+    snapshot = [
+        db.info.get("tenant_id"), actor.id, digest, command.send_invite, command.allow_repeat,
+        email_configured if command.send_invite else None, settings.PRIMARY_EMAIL_DOMAIN,
+        [
+            [row["_line"], plan["errors"], plan["profile"], plan["body"].group_ids if plan["body"] else None]
+            for row, plan in plans
+        ],
+    ]
+    canonical = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
+    return hmac.new(settings.SECRET_KEY.encode(), b"ifora:csv-import-preview:v1\0" + canonical, hashlib.sha256).hexdigest()
+
+
+def _check_apply(db: Session, body: ImportBody, digest: str, email_configured: bool) -> None:
+    if body.send_invite and not email_configured:
+        raise HTTPException(status_code=409, detail="Email is not configured on this server, so invitations cannot be sent")
+    if not body.allow_repeat and db.query(AuditEvent.id).filter(AuditEvent.action == AuditAction.USERS_IMPORTED.value,
+                                                                 AuditEvent.event_metadata["sha256"].astext == digest).first():
+        raise HTTPException(status_code=409, detail="This exact file was already imported. Importing it again would create duplicates for rows without a username or email.")
 
 
 @router.post("/import")
@@ -166,16 +192,18 @@ def import_users(body: ImportBody, request: Request, db: Session = Depends(get_d
     if not rows:
         raise HTTPException(status_code=422, detail="The file has no data rows")
     digest = hashlib.sha256(body.csv.encode()).hexdigest()
-    if not body.dry_run:
-        if body.send_invite and not mailer.configured():
-            raise HTTPException(status_code=409, detail="Email is not configured on this server, so invitations cannot be sent")
-        if not body.allow_repeat and db.query(AuditEvent.id).filter(AuditEvent.action == AuditAction.USERS_IMPORTED.value,
-                                                                     AuditEvent.event_metadata["sha256"].astext == digest).first():
-            raise HTTPException(status_code=409, detail="This exact file was already imported. Importing it again would create duplicates for rows without a username or email.")
+    email_configured = mailer.configured() if body.send_invite else False
+    if not body.dry_run and body.plan_id is None:
+        _check_apply(db, body, digest, email_configured)
     groups_by_name = {g.name: g for g in db.query(Group).all()}
     seen_email: set = set()
     seen_user: set = set()
     plans = [(r, _plan(db, r, keys, seen_email, seen_user, groups_by_name)) for r in rows]
+    plan_id = _preview_id(db, actor, body, digest, plans, email_configured) if body.dry_run or body.plan_id is not None else None
+    if not body.dry_run and body.plan_id is not None:
+        if plan_id is None or not hmac.compare_digest(body.plan_id.encode(), plan_id.encode()):
+            raise HTTPException(status_code=409, detail="The import preview is out of date. Check the file again.")
+        _check_apply(db, body, digest, email_configured)
     results: List[Dict[str, Any]] = []
     created = 0
     for row, plan in plans:
@@ -202,4 +230,4 @@ def import_users(body: ImportBody, request: Request, db: Session = Depends(get_d
                {"sha256": digest, "rows": len(results), "created": created, "failed": len(results) - created, "invited": body.send_invite})
         db.commit()
     return {"dry_run": body.dry_run, "total": len(results), "valid": valid, "invalid": len(results) - valid, "created": created, "results": results,
-            "outcome": "staged" if not body.send_invite else "invited"}
+            "outcome": "staged" if not body.send_invite else "invited", **({"plan_id": plan_id} if body.dry_run else {})}

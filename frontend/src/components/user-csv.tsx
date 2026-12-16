@@ -7,10 +7,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge, td, th } from "@/components/bits";
 import { API_URL } from "@/lib/api";
-import { http, qs } from "@/lib/http";
+import { ApiError, http, qs } from "@/lib/http";
 
 type Row = { line: number; name: string; username: string; email: string; ok: boolean; created: boolean; errors: string[] };
-type Result = { dry_run: boolean; total: number; valid: number; invalid: number; created: number; results: Row[]; outcome: string };
+type Result = { dry_run: boolean; total: number; valid: number; invalid: number; created: number; results: Row[]; outcome: string; plan_id?: string };
 type Columns = { columns: { name: string; required: boolean; help: string }[]; ignored_on_import: string[]; max_rows: number; email_configured: boolean };
 
 async function download(path: string, fallback: string) {
@@ -68,12 +68,18 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
     }
   }
   async function send(dry: boolean) {
+    if (!dry && (!result?.dry_run || !result.plan_id)) return;
     setBusy(true); setError("");
+    if (dry) setResult(null);
     try {
-      const r = await http<Result>("/admin/users/import", { method: "POST", body: { csv: text, dry_run: dry, send_invite: invite } });
+      const body = { csv: text, dry_run: dry, send_invite: invite, ...(!dry && { plan_id: result?.plan_id }) };
+      const r = await http<Result>("/admin/users/import", { method: "POST", body });
       setResult(r);
       if (!dry) onImported();
-    } catch (e) { setError(e instanceof Error ? e.message : "Import failed"); } finally { setBusy(false); }
+    } catch (e) {
+      if (!dry && e instanceof ApiError && e.status === 409) setResult(null);
+      setError(e instanceof Error ? e.message : "Import failed");
+    } finally { setBusy(false); }
   }
   const failed = result?.results.filter((r) => !r.ok) ?? [];
   return (
@@ -87,7 +93,7 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
         <div className="flex flex-wrap items-center gap-3">
           <input type="file" accept=".csv,text/csv" aria-label="CSV file" data-testid="csv-file" disabled={busy} onChange={(e) => pick(e.currentTarget)} />
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={invite} disabled={!cols?.email_configured} onChange={(e) => setInvite(e.target.checked)} />
+            <input type="checkbox" checked={invite} disabled={!cols?.email_configured || busy} onChange={(e) => { setInvite(e.target.checked); setResult(null); setError(""); }} />
             Email each new user an invitation {!cols?.email_configured && "(email is not configured)"}
           </label>
         </div>
@@ -95,7 +101,7 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
         {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
         <div className="flex gap-2">
           <Button disabled={!text || busy || reading} onClick={() => send(true)} data-testid="csv-check">{reading ? "Reading file…" : "Check file"}</Button>
-          <Button disabled={!result?.dry_run || result.valid === 0 || busy} onClick={() => send(false)} data-testid="csv-import">
+          <Button disabled={!result?.dry_run || !result.plan_id || result.valid === 0 || busy} onClick={() => send(false)} data-testid="csv-import">
             {result?.dry_run && result.valid > 0 ? `Import ${result.valid} user${result.valid === 1 ? "" : "s"}` : "Import"}
           </Button>
           <Button variant="ghost" onClick={onClose}>Close</Button>
