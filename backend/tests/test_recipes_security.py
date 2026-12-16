@@ -422,6 +422,7 @@ def test_webhook_signature_checks(db, admin, anon, rkey, monkeypatch):
     assert post_hook(anon, path, secret, {"who": "x"}, ts=int(time.time()) + 3600).status_code == 401  # future
     assert post_hook(anon, path, secret, None, ts="abc").status_code == 401
     assert jobs(db, rid) == []
+    assert db.query(AuditEvent).filter(AuditEvent.action == "RECIPE_WEBHOOK_RECEIVED").count() == 0
     calls = []
     real = hmac.compare_digest
     monkeypatch.setattr("backend.app.recipes.routes.hmac.compare_digest", lambda a, b: calls.append(1) or real(a, b))
@@ -439,6 +440,7 @@ def test_webhook_replay_is_deduplicated(db, admin, anon, rkey):
     assert a.status_code == 200 and b.status_code == 200 and b.json()["duplicate"] is True
     run_worker()
     assert len(jobs(db, rid)) == 1
+    assert db.query(AuditEvent).filter(AuditEvent.action == "RECIPE_WEBHOOK_RECEIVED").count() == 1
 
 
 def test_webhook_limits_and_availability(db, admin, anon, rkey):
@@ -448,6 +450,8 @@ def test_webhook_limits_and_availability(db, admin, anon, rkey):
     assert post_hook(anon, path, secret, None, raw=b"not json").status_code == 422
     assert post_hook(anon, path, secret, None, raw=b"[1,2]").status_code == 422
     assert post_hook(anon, "/api/v1/hooks/recipes/doesnotexist", secret, {}).status_code == 404
+    assert jobs(db, rid) == []
+    assert db.query(AuditEvent).filter(AuditEvent.action == "RECIPE_WEBHOOK_RECEIVED").count() == 0
     admin.post(f"/admin/recipes/{rid}/disable")
     assert post_hook(anon, path, secret, {"who": "x"}).status_code == 404
     admin.post(f"/admin/recipes/{rid}/enable")
