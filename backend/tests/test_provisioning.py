@@ -376,6 +376,55 @@ def test_503_schedules_a_bounded_retry_and_resumes_when_due(db, admin, super_adm
     assert tasks(db, app)[0].status == "succeeded"
 
 
+@pytest.mark.parametrize("status", [429, 503])
+@pytest.mark.parametrize("offset, response_delay", [(120, 120), (5, 15), (7200, 3600), (-10, None), (None, None)])
+def test_retry_after_http_date(db, admin, super_admin, remote, monkeypatch, status, offset, response_delay):
+    from email.utils import format_datetime
+
+    from backend.app.provisioning import worker
+
+    app = enable(super_admin, make_app(super_admin))
+    at = later().replace(microsecond=0)
+    response_at = at + timedelta(seconds=20)
+    monkeypatch.setattr(worker, "_retry_now", lambda: response_at)
+    header = "not-a-date" if offset is None else format_datetime(
+        response_at + timedelta(seconds=offset), usegmt=True
+    )
+    remote.script.append((
+        lambda method, path: method == "GET" and path == "/Users",
+        httpx.Response(status, headers={"Retry-After": header}, json={}),
+    ))
+    user = new_user(admin, "retry-date@example.com")
+    assign_user(admin, app, user["id"])
+    run(at)
+    (task,) = tasks(db, app)
+    due = at + timedelta(seconds=15) if response_delay is None else response_at + timedelta(seconds=response_delay)
+    assert task.status == "queued" and task.attempts == 1
+    assert task.next_run_at == due
+    before = list(remote.calls)
+    run(due - timedelta(seconds=1))
+    assert remote.calls == before
+    run(due)
+    assert len(remote.users) == 1
+    assert tasks(db, app)[0].status == "succeeded"
+
+
+@pytest.mark.parametrize("header, accepted", [
+    ("Sun, 06 Nov 1994 08:49:37 GMT", True),
+    ("Sunday, 06-Nov-94 08:49:37 GMT", True),
+    ("Sun Nov  6 08:49:37 1994", True),
+    ("Sun Nov 06 08:49:37 1994", True),
+    ("Sun Nov 6 08:49:37 1994", False),
+    ("Sun, 06 Nov 1994 08:49:37", False),
+    ("Sun, 06 Nov 1994 08:49:37 GMT extra", False),
+])
+def test_retry_date_accepts_http_date_formats_only(header, accepted):
+    from backend.app.provisioning.adapters import _retry_date
+
+    expected = datetime(1994, 11, 6, 8, 49, 37, tzinfo=timezone.utc) if accepted else None
+    assert _retry_date(header) == expected
+
+
 def test_429_honours_retry_after(db, admin, super_admin, remote):
     app = enable(super_admin, make_app(super_admin))
     remote.script.append((lambda m, p: m == "GET" and p == "/Users", httpx.Response(429, headers={"Retry-After": "1800"}, json={})))

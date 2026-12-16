@@ -9,6 +9,8 @@ import hashlib
 import json
 import re
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, Optional
 from urllib.parse import quote, urlencode
 
@@ -24,9 +26,35 @@ _PH = re.compile(r"\{\{\s*([A-Za-z0-9_.\[\]:\-]{1,200})\s*\}\}")
 
 
 class Retryable(Exception):
-    def __init__(self, message: str, retry_after: Optional[int] = None):
+    def __init__(self, message: str, retry_after: Optional[int] = None, *, retry_at: Optional[datetime] = None):
         super().__init__(message)
         self.retry_after = retry_after
+        self.retry_at = retry_at
+
+
+_HTTP_DAY = r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)"
+_HTTP_MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
+_HTTP_TIME = r"[0-9]{2}:[0-9]{2}:[0-9]{2}"
+_HTTP_ZONED_DATE = re.compile(
+    rf"(?:{_HTTP_DAY}, [0-9]{{2}} {_HTTP_MONTH} [0-9]{{4}}"
+    rf"|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), [0-9]{{2}}-{_HTTP_MONTH}-[0-9]{{2}})"
+    rf" {_HTTP_TIME} GMT"
+)
+_HTTP_ASCTIME = re.compile(rf"{_HTTP_DAY} {_HTTP_MONTH} (?: [0-9]|[0-9]{{2}}) {_HTTP_TIME} [0-9]{{4}}")
+
+
+def _retry_date(value: str) -> Optional[datetime]:
+    if not value or len(value) > 64:
+        return None
+    asctime = _HTTP_ASCTIME.fullmatch(value) is not None
+    if not asctime and not _HTTP_ZONED_DATE.fullmatch(value):
+        return None
+    try:
+        parsed = parsedate_to_datetime(value)
+        # HTTP defines the obsolete ANSI C asctime format as UTC.
+        return parsed.replace(tzinfo=timezone.utc) if asctime else parsed.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
 
 
 class Permanent(Exception):
@@ -136,7 +164,9 @@ class Http:
             return self.call(method, path, body, ok, allow, _retried=True)  # the cached token may have been revoked
         if res.status == 429:
             ra = res.headers.get("retry-after", "")
-            raise Retryable(msg, int(ra) if ra.isdigit() else None)
+            if ra.isdigit():
+                raise Retryable(msg, int(ra))
+            raise Retryable(msg, retry_at=_retry_date(ra))
         if res.status == 503:
             ra = res.headers.get("retry-after", "")
             delay = None
@@ -144,7 +174,7 @@ class Http:
                 digits = ra.lstrip("0") or "0"
                 # Match the worker's one-hour ceiling without converting oversized values.
                 delay = 3600 if len(digits) > 4 else min(int(digits), 3600)
-            raise Retryable(msg, delay)
+            raise Retryable(msg, delay, retry_at=_retry_date(ra) if delay is None else None)
         if res.status >= 500 or res.status == 408:
             raise Retryable(msg)
         if res.status == 404:

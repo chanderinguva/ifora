@@ -28,6 +28,10 @@ def backoff(attempt: int) -> int:
     return min(15 * (2 ** max(attempt - 1, 0)), BACKOFF_CAP)
 
 
+def _retry_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def claim(db: Session, at: datetime) -> List[int]:
     rows = (
         db.query(ProvisioningTask)
@@ -89,7 +93,12 @@ def run_task(db: Session, task_id: int, at: datetime) -> str:
             _audit_failure(db, app, task)
         else:
             wait = max(backoff(task.attempts), getattr(e, "retry_after", None) or 0)
-            task.status, task.next_run_at, task.locked_until = "queued", at + timedelta(seconds=min(wait, 3600)), None
+            due = at + timedelta(seconds=min(wait, 3600))
+            if e.retry_at is not None:
+                now = _retry_now()
+                if e.retry_at > now:
+                    due = min(now + timedelta(hours=1), max(now + timedelta(seconds=wait), e.retry_at))
+            task.status, task.next_run_at, task.locked_until = "queued", due, None
         db.commit()
         return "retry"
     except (adapters.Permanent, crypto.RecipeKeyError) as e:
