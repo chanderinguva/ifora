@@ -1,14 +1,15 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ImportPanel } from "@/components/user-csv";
+import { ApiError } from "@/lib/http";
 
 const api = vi.hoisted(() => ({ http: vi.fn() }));
-vi.mock("@/lib/http", () => ({ http: api.http }));
+vi.mock("@/lib/http", async (original) => ({ ...await original<typeof import("@/lib/http")>(), http: api.http }));
 
 beforeEach(() => {
   api.http.mockReset().mockResolvedValue({
-    columns: [], ignored_on_import: [], max_rows: 500, email_configured: false,
-    dry_run: true, total: 1, valid: 1, invalid: 0, created: 0, results: [], outcome: "staged",
+    columns: [], ignored_on_import: [], max_rows: 500, email_configured: true,
+    dry_run: true, total: 1, valid: 1, invalid: 0, created: 0, results: [], outcome: "staged", plan_id: "current-preview",
   });
 });
 
@@ -56,6 +57,43 @@ it("clears a previous preview and does not use its CSV after file read fails", a
   expect(screen.getByRole("alert")).toHaveTextContent("Could not read this CSV file");
   expect(screen.getByRole("alert")).not.toHaveTextContent("private error");
   expect(screen.getByTestId("csv-check")).toBeDisabled();
+  expect(screen.getByTestId("csv-import")).toBeDisabled();
+  expect(api.http).not.toHaveBeenCalledWith("/admin/users/import", expect.objectContaining({
+    body: expect.objectContaining({ dry_run: false }),
+  }));
+});
+
+it("sends the preview ID and requires a new check after the server reports it stale", async () => {
+  const onImported = vi.fn();
+  render(<ImportPanel onClose={vi.fn()} onImported={onImported} onError={vi.fn()} />);
+  const file = deferred();
+  selectFile("people.csv", file.read);
+  await act(async () => { file.resolve("csv contents"); });
+  fireEvent.click(screen.getByTestId("csv-check"));
+  await screen.findByTestId("csv-result");
+
+  api.http.mockRejectedValueOnce(new ApiError(409, "The import preview is out of date. Check the file again."));
+  fireEvent.click(screen.getByTestId("csv-import"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Check the file again");
+  expect(api.http).toHaveBeenCalledWith("/admin/users/import", {
+    method: "POST", body: { csv: "csv contents", dry_run: false, send_invite: false, plan_id: "current-preview" },
+  });
+  expect(screen.getByTestId("csv-import")).toBeDisabled();
+  expect(onImported).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId("csv-check"));
+  expect(await screen.findByTestId("csv-result")).toBeInTheDocument();
+  expect(screen.getByTestId("csv-import")).toBeEnabled();
+});
+
+it("requires a fresh preview when the invitation choice changes", async () => {
+  render(<ImportPanel onClose={vi.fn()} onImported={vi.fn()} onError={vi.fn()} />);
+  const file = deferred();
+  selectFile("people.csv", file.read);
+  await act(async () => { file.resolve("csv contents"); });
+  fireEvent.click(screen.getByTestId("csv-check"));
+  await screen.findByTestId("csv-result");
+  fireEvent.click(screen.getByRole("checkbox", { name: /Email each new user/ }));
+  expect(screen.queryByTestId("csv-result")).not.toBeInTheDocument();
   expect(screen.getByTestId("csv-import")).toBeDisabled();
   expect(api.http).not.toHaveBeenCalledWith("/admin/users/import", expect.objectContaining({
     body: expect.objectContaining({ dry_run: false }),
