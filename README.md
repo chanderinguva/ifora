@@ -300,7 +300,8 @@ Use this path when releasing from the deployment Mac without Drone, GitHub Actio
    ```sh
    docker run --rm --network none --entrypoint /bin/sh "$backend_image" -ec '
      test "$(id -u)" -ne 0
-     test -r /entrypoint.sh && test -x /entrypoint.sh
+     test -r /entrypoint.sh
+     test -x /entrypoint.sh
      test -r /app/backend/app/main.py
      /bin/sh -n /entrypoint.sh
    '
