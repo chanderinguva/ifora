@@ -248,12 +248,20 @@ def update_group(
 def delete_group(
     group_id: int, request: Request, db: Session = Depends(get_db), actor: User = Depends(require_admin)
 ):
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
+    withdrawal.lock(db)
     g = _group_or_404(db, group_id)
     if g.is_system_group:
         raise HTTPException(status_code=403, detail="System groups cannot be deleted")
     role_resolve.guard_role_groups(db, [g.id], actor)
     name = g.name
+    apps = withdrawal.group_apps(db, g.id)
+    affected = [u.id for u in g.members] if apps else []
     db.delete(g)
+    db.flush()
+    for app_id in sorted(set(apps)):
+        withdrawal.recheck_app(db, app_id, affected, "group_deleted", request, actor)
     record(db, AuditAction.GROUP_DELETED, request, actor, group_id, "group", {"name": name})
     db.commit()
     return {"success": True}
@@ -307,6 +315,9 @@ def remove_member(
     db: Session = Depends(get_db),
     actor: User = Depends(require_admin),
 ):
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
+    withdrawal.lock(db)
     g = _group_or_404(db, group_id)
     if g.is_system_group:
         raise HTTPException(status_code=403, detail="System groups cannot be modified")
@@ -328,6 +339,7 @@ def remove_member(
     if res.rowcount == 0:
         raise HTTPException(status_code=404, detail="Membership not found")
     _sync_count(db, g)
+    withdrawal.recheck_group(db, g.id, [user_id], "group_membership_removed", request, actor)
     record(db, AuditAction.GROUP_MEMBER_REMOVED, request, actor, g.id, "group", {"user_id": user_id})
     db.commit()
     db.refresh(g)

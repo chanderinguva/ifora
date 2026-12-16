@@ -20,7 +20,6 @@ from backend.app.applications.models import Application, ApplicationAssignment, 
 from backend.app.audit.model import AuditAction
 from backend.app.audit.service import record
 from backend.app.auth.deps import get_current_user, require_admin
-from backend.app.config import settings
 from backend.app.db import get_db
 from backend.app.groups import standards
 from backend.app.groups.model import Group
@@ -210,7 +209,11 @@ def get_application(app_id: int, db: Session = Depends(get_db), _: User = Depend
 
 @router.put("/{app_id}")
 def update_application(app_id: int, body: AppBody, request: Request, db: Session = Depends(get_db), actor: User = Depends(require_admin)):
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
+    withdrawal.lock(db)
     a = _get(db, app_id)
+    old_status = a.status
     url = _checked(body)
     if body.sign_on_mode == "oidc" and not db.query(OIDCClient.id).filter(OIDCClient.application_id == a.id).first() and a.sign_on_mode != "oidc":
         pass  # allowed: the client is attached next
@@ -228,6 +231,8 @@ def update_application(app_id: int, body: AppBody, request: Request, db: Session
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Application name already in use")
+    if old_status == "active" and a.status != "active":
+        withdrawal.revoke_app(db, a.id, "application_disabled", request, actor)
     record(db, AuditAction.APPLICATION_UPDATED, request, actor, a.id, "application",
            {"name": a.name, "sign_on_mode": a.sign_on_mode, "status": a.status, "require_assignment": a.require_assignment})
     db.commit()
@@ -236,10 +241,14 @@ def update_application(app_id: int, body: AppBody, request: Request, db: Session
 
 @router.delete("/{app_id}")
 def delete_application(app_id: int, request: Request, db: Session = Depends(get_db), actor: User = Depends(require_admin)):
+    from backend.app.oidc import entitlement_revocation as withdrawal
+
+    withdrawal.lock(db)
     a = _get(db, app_id)
     if db.query(ProvisioningApp.id).filter(ProvisioningApp.application_id == a.id).first():
         raise HTTPException(status_code=409, detail="Remove its provisioning first (Provisioning apps)")
     name = a.name
+    withdrawal.revoke_app(db, a.id, "application_deleted", request, actor)
     db.delete(a)  # assignments go with it; an attached OIDC client stays, unlinked
     record(db, AuditAction.APPLICATION_DELETED, request, actor, app_id, "application", {"name": name})
     db.commit()
@@ -399,8 +408,10 @@ def add_assignment(app_id: int, body: AssignBody, request: Request, db: Session 
 
 @router.delete("/{app_id}/assignments/{assignment_id}")
 def remove_assignment(app_id: int, assignment_id: int, request: Request, db: Session = Depends(get_db), actor: User = Depends(require_admin)):
+    from backend.app.oidc import entitlement_revocation as withdrawal
     from backend.app.provisioning import service as prov
 
+    withdrawal.lock(db)
     a = _get(db, app_id)
     x = db.get(ApplicationAssignment, assignment_id)
     if x is None or x.application_id != a.id:
@@ -410,6 +421,7 @@ def remove_assignment(app_id: int, assignment_id: int, request: Request, db: Ses
     db.delete(x)
     db.flush()
     prov.on_assignment_change(db, a.id, affected, gid)
+    withdrawal.recheck_app(db, a.id, affected, "assignment_removed", request, actor)
     record(db, AuditAction.APPLICATION_ASSIGNMENT_REMOVED, request, actor, a.id, "application", {"user_id": uid, "group_id": gid})
     db.commit()
     return {"success": True}
