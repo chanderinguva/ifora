@@ -32,12 +32,27 @@ class Retryable(Exception):
         self.retry_at = retry_at
 
 
+_HTTP_DAY = r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)"
+_HTTP_MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
+_HTTP_TIME = r"[0-9]{2}:[0-9]{2}:[0-9]{2}"
+_HTTP_ZONED_DATE = re.compile(
+    rf"(?:{_HTTP_DAY}, [0-9]{{2}} {_HTTP_MONTH} [0-9]{{4}}"
+    rf"|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), [0-9]{{2}}-{_HTTP_MONTH}-[0-9]{{2}})"
+    rf" {_HTTP_TIME} GMT"
+)
+_HTTP_ASCTIME = re.compile(rf"{_HTTP_DAY} {_HTTP_MONTH} (?: [0-9]|[0-9]{{2}}) {_HTTP_TIME} [0-9]{{4}}")
+
+
 def _retry_date(value: str) -> Optional[datetime]:
     if not value or len(value) > 64:
         return None
+    asctime = _HTTP_ASCTIME.fullmatch(value) is not None
+    if not asctime and not _HTTP_ZONED_DATE.fullmatch(value):
+        return None
     try:
         parsed = parsedate_to_datetime(value)
-        return parsed.astimezone(timezone.utc) if parsed.utcoffset() is not None else None
+        # HTTP defines the obsolete ANSI C asctime format as UTC.
+        return parsed.replace(tzinfo=timezone.utc) if asctime else parsed.astimezone(timezone.utc)
     except (ValueError, OverflowError):
         return None
 

@@ -409,6 +409,22 @@ def test_retry_after_http_date(db, admin, super_admin, remote, monkeypatch, stat
     assert tasks(db, app)[0].status == "succeeded"
 
 
+@pytest.mark.parametrize("header, accepted", [
+    ("Sun, 06 Nov 1994 08:49:37 GMT", True),
+    ("Sunday, 06-Nov-94 08:49:37 GMT", True),
+    ("Sun Nov  6 08:49:37 1994", True),
+    ("Sun Nov 06 08:49:37 1994", True),
+    ("Sun Nov 6 08:49:37 1994", False),
+    ("Sun, 06 Nov 1994 08:49:37", False),
+    ("Sun, 06 Nov 1994 08:49:37 GMT extra", False),
+])
+def test_retry_date_accepts_http_date_formats_only(header, accepted):
+    from backend.app.provisioning.adapters import _retry_date
+
+    expected = datetime(1994, 11, 6, 8, 49, 37, tzinfo=timezone.utc) if accepted else None
+    assert _retry_date(header) == expected
+
+
 def test_429_honours_retry_after(db, admin, super_admin, remote):
     app = enable(super_admin, make_app(super_admin))
     remote.script.append((lambda m, p: m == "GET" and p == "/Users", httpx.Response(429, headers={"Retry-After": "1800"}, json={})))
