@@ -148,6 +148,14 @@ def _ns(amr, minutes_old=0, factor=False):
             SimpleNamespace(amr=amr, auth_time=datetime.now(timezone.utc) - timedelta(minutes=minutes_old)))
 
 
+def test_assigned_app_without_policy_adds_no_app_policy_restriction(db, super_admin):
+    app_id, user, _ = member_with_app(db, super_admin)
+    _, session = _ns(["pwd"])
+    # This is the additional app-policy decision, not sign-in or assignment authorization.
+    decision = engine.evaluate(db, app_id, user, session, "192.0.2.10")
+    assert (decision.kind, decision.rule) == (engine.ALLOW, "no_policy")
+
+
 def test_engine_mfa_and_freshness_decisions(db, super_admin):
     app_id, _, _ = member_with_app(db, super_admin)
     super_admin.put(f"/admin/applications/{app_id}/policy", {"require_mfa": True, "reauth_minutes": 10})
