@@ -137,6 +137,14 @@ class Http:
         if res.status == 429:
             ra = res.headers.get("retry-after", "")
             raise Retryable(msg, int(ra) if ra.isdigit() else None)
+        if res.status == 503:
+            ra = res.headers.get("retry-after", "")
+            delay = None
+            if ra.isascii() and ra.isdecimal():
+                digits = ra.lstrip("0") or "0"
+                # Match the worker's one-hour ceiling without converting oversized values.
+                delay = 3600 if len(digits) > 4 else min(int(digits), 3600)
+            raise Retryable(msg, delay)
         if res.status >= 500 or res.status == 408:
             raise Retryable(msg)
         if res.status == 404:
