@@ -1,0 +1,67 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build backend test image
+        run: docker build -f docker/ci/backend.Dockerfile -t ifora-ci-backend:py312 backend
+      - name: Run tests against isolated PostgreSQL and Redis
+        shell: bash
+        run: |
+          docker pull postgres:16-alpine
+          docker pull redis:7-alpine
+          docker network create --internal ifora-ci
+          trap 'docker rm -f ci-postgres ci-redis >/dev/null 2>&1 || true; docker network rm ifora-ci >/dev/null 2>&1 || true' EXIT
+          docker run -d --name ci-postgres --network ifora-ci --tmpfs /var/lib/postgresql/data \
+            -e POSTGRES_USER=ifora_ci -e POSTGRES_PASSWORD=ci_only -e POSTGRES_DB=postgres postgres:16-alpine
+          docker run -d --name ci-redis --network ifora-ci --tmpfs /data redis:7-alpine
+          docker run --rm --network ifora-ci -v "$PWD:/work" -w /work \
+            -e DATABASE_URL=postgresql+psycopg2://ifora_ci:ci_only@ci-postgres:5432/postgres \
+            -e REDIS_URL=redis://ci-redis:6379/0 -e TEST_DB_NAME=ifora_ci_test \
+            -e TEST_REDIS_DB=15 -e CI_TEST_WORKERS=4 -e SESSION_COOKIE_SECURE=false \
+            -e PUBLIC_APP_URL=http://localhost:3000 -e PYTHONDONTWRITEBYTECODE=1 \
+            ifora-ci-backend:py312 sh -ec 'python -m unittest discover -s scripts/tests -v; python scripts/ci-test-backend.py'
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build frontend test image
+        run: docker build -f docker/ci/frontend.Dockerfile -t ifora-ci-frontend:node24 frontend
+      - name: Lint, type-check, and test
+        run: docker run --rm --network none -v "$PWD:/work" -w /work ifora-ci-frontend:node24 sh scripts/ci-check-frontend.sh
+
+  build:
+    name: Build ARM64 images
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build backend and production frontend without publishing
+        run: |
+          docker build -f docker/backend/Dockerfile -t ifora-backend:ci .
+          docker build -f docker/frontend/Dockerfile --target prod -t ifora-frontend:ci .
