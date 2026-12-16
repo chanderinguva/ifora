@@ -9,7 +9,7 @@ group, manual and rule-based (the default offboarding rule); reactivating does n
 is what Okta does too. Rules re-add what they grant.
 """
 
-from typing import Optional
+from typing import Literal, Optional
 
 from sqlalchemy.orm import Session
 
@@ -31,7 +31,7 @@ def normalize(value: str) -> str:
 
 
 def set_status(db: Session, user: User, new: str, request=None, actor: Optional[User] = None, *, audit: bool = True,
-               source=None) -> dict:
+               source=None, audit_source: Literal["admin_api", "admin_bulk"] | None = None) -> dict:
     """Move a user to `new`. Returns what happened; the caller commits. A no-op when the status is unchanged."""
     new = normalize(new)
     if new not in STATUSES:
@@ -59,6 +59,8 @@ def set_status(db: Session, user: User, new: str, request=None, actor: Optional[
     if audit:
         action = AuditAction.USER_DEACTIVATED if new == DEPROVISIONED else (
             AuditAction.USER_ACTIVATED if new == ACTIVE and old in (DEPROVISIONED, "staged", "provisioned") else AuditAction.USER_STATUS_CHANGED)
-        record(db, action, request, actor, user.id, "user",
-               {"changed": {"status": new}, "from": old, "groups_removed": result["groups_removed"]})
+        metadata = {"changed": {"status": new}, "from": old, "groups_removed": result["groups_removed"]}
+        if action == AuditAction.USER_STATUS_CHANGED and audit_source is not None:
+            metadata["source"] = audit_source
+        record(db, action, request, actor, user.id, "user", metadata)
     return result

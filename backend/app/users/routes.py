@@ -371,7 +371,7 @@ def bulk_action(body: BulkBody, request: Request, db: Session = Depends(get_db),
         if reason:
             results.append({"user_id": uid, "ok": False, "reason": reason})
             continue
-        lifecycle.set_status(db, u, new, request, actor)
+        lifecycle.set_status(db, u, new, request, actor, audit_source="admin_bulk")
         results.append({"user_id": uid, "ok": True, "status": u.status})
     db.commit()
     return {"action": body.action, "done": sum(1 for r in results if r["ok"]), "results": results}
@@ -443,7 +443,7 @@ def update_user(
     if changed:
         db.flush()
         if "status" in changed:
-            lifecycle.set_status(db, user, changed["status"], request, actor)  # sessions, groups, audit
+            lifecycle.set_status(db, user, changed["status"], request, actor, audit_source="admin_api")
         else:
             group_rules.evaluate_user(db, user, request, actor)  # attribute changes can move rule-based memberships
 
