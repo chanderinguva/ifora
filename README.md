@@ -105,10 +105,12 @@ docker compose -f docker/docker-compose.yml up -d --build
 
 ### Bootstrap Administrator
 
+Use your chosen administrator email and password in the request below. The email and password shown are examples, not default credentials.
+
 ```bash
 curl -X POST http://localhost:8000/api/v1/admin/bootstrap \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@identityforge.local","password":"YourSecurePassword123!","first_name":"System","last_name":"Administrator","secret_key":"<ADMIN_SECRET_KEY>"}'
+  -d '{"email":"admin@example.com","password":"YourSecurePassword123!","first_name":"System","last_name":"Administrator","secret_key":"<ADMIN_SECRET_KEY>"}'
 ```
 
 ### Access the UI
