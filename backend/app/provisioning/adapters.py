@@ -134,7 +134,7 @@ class Http:
         msg = f"HTTP {res.status}: {_detail(res)}".rstrip(": ")
         if res.status == 401 and self.oauth and not _retried:
             return self.call(method, path, body, ok, allow, _retried=True)  # the cached token may have been revoked
-        if res.status == 429:
+        if res.status in (429, 503):
             ra = res.headers.get("retry-after", "")
             raise Retryable(msg, int(ra) if ra.isdigit() else None)
         if res.status >= 500 or res.status == 408:

@@ -355,6 +355,26 @@ def test_server_errors_retry_with_backoff_then_succeed(db, admin, super_admin, r
     assert len(remote.users) == 1 and tasks(db, app)[0].status == "succeeded"
 
 
+def test_503_honours_retry_after_and_resumes_when_due(db, admin, super_admin, remote):
+    app = enable(super_admin, make_app(super_admin))
+    remote.script.append((
+        lambda method, path: method == "GET" and path == "/Users",
+        httpx.Response(503, headers={"Retry-After": "120"}, json={}),
+    ))
+    user = new_user(admin, "retry503@example.com")
+    assign_user(admin, app, user["id"])
+    at = later()
+    run(at)
+    (task,) = tasks(db, app)
+    assert task.status == "queued" and task.attempts == 1
+    assert task.next_run_at == at + timedelta(seconds=120)
+    run(at + timedelta(seconds=119))
+    assert not remote.users
+    run(at + timedelta(seconds=120))
+    assert len(remote.users) == 1
+    assert tasks(db, app)[0].status == "succeeded"
+
+
 def test_429_honours_retry_after(db, admin, super_admin, remote):
     app = enable(super_admin, make_app(super_admin))
     remote.script.append((lambda m, p: m == "GET" and p == "/Users", httpx.Response(429, headers={"Retry-After": "1800"}, json={})))
