@@ -3,6 +3,7 @@
 Needs a reachable Docker daemon and the postgres:16-alpine image; skipped otherwise (the Drone test step has no
 Docker socket). Uses a small synthetic schema: the real-schema drill is documented in the README.
 """
+import json
 import os
 import shutil
 import subprocess
@@ -34,9 +35,15 @@ CREATE TABLE users (id serial PRIMARY KEY, email text, first_name text);
 CREATE TABLE groups (id serial PRIMARY KEY, name text);
 CREATE TABLE applications (id serial PRIMARY KEY, name text);
 CREATE TABLE application_assignments (id serial PRIMARY KEY, app_id int);
+CREATE TABLE audit_events (
+    id int PRIMARY KEY, tenant_id int NOT NULL REFERENCES tenants(id), timestamp timestamptz NOT NULL,
+    action text NOT NULL, target_type text, target_id text, metadata jsonb
+);
 INSERT INTO tenants (name) VALUES ('default');
 INSERT INTO users (email, first_name) SELECT 'u' || i || '@example.com', 'First' || i FROM generate_series(1, 7) i;
 INSERT INTO groups (name) VALUES ('g1'), ('g2');
+INSERT INTO audit_events VALUES
+    (1, 1, '2026-01-01 00:00:00+00', 'USER_STATUS_CHANGED', 'user', '1', '{"source":"synthetic"}');
 """
 
 
@@ -115,6 +122,16 @@ class BackupRestore(unittest.TestCase):
         self.assertIn("already has", again.stderr)
         forced = self.script("restore.sh", str(self.dump), "--force", container=self.dst)
         self.assertEqual(forced.returncode, 0, forced.stderr + forced.stdout)
+
+    def test_restore_preserves_the_seeded_audit_event(self):
+        self.reset_dst()
+        result = self.script("restore.sh", str(self.dump), container=self.dst)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        query = "SELECT to_jsonb(event) FROM audit_events AS event"
+        source = json.loads(self.sql(self.src, query))
+        restored = json.loads(self.sql(self.dst, query))
+        self.assertEqual(source["action"], "USER_STATUS_CHANGED")
+        self.assertEqual(restored, source)
 
     def test_tampered_dump_is_refused_before_touching_the_target(self):
         self.reset_dst()
