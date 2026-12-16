@@ -38,6 +38,7 @@ export function RecipeBuilder() {
   const [test, setTest] = useState({ user_id: "", group_id: "", payload: "{}" });
   const [result, setResult] = useState<Job | null>(null);
   const versionRequest = useRef(0);
+  const loadRequest = useRef(0);
   const [versionHistory, setVersionHistory] = useState<{ id: string; items: { version: number; published_at: string }[] | null } | null>(null);
   const history = versionHistory?.id === id && recipe?.id === Number(id) ? versionHistory : null;
   const [recent, setRecent] = useState<Job[]>([]);
@@ -54,9 +55,16 @@ export function RecipeBuilder() {
     http<{ items: { version: number; published_at: string }[] }>(`/admin/recipes/${id}/versions`).then((v) => settle(v.items)).catch(() => settle(null));
   }, [id]);
   const load = useCallback(() => {
-    http<RecipeSummary>(`/admin/recipes/${id}`).then(adopt).catch((e) => setMsg({ ok: false, text: e.message }));
+    const request = ++loadRequest.current;
+    http<RecipeSummary>(`/admin/recipes/${id}`).then((r) => {
+      if (request === loadRequest.current) adopt(r);
+    }).catch((e) => {
+      if (request === loadRequest.current) setMsg({ ok: false, text: e.message });
+    });
     loadVersions();
-    http<Page<Job>>(`/admin/recipes/jobs${qs({ recipe_id: id, count: 5 })}`).then((j) => setRecent(j.Resources)).catch(() => {});
+    http<Page<Job>>(`/admin/recipes/jobs${qs({ recipe_id: id, count: 5 })}`).then((j) => {
+      if (request === loadRequest.current) setRecent(j.Resources);
+    }).catch(() => {});
   }, [id, loadVersions]);
   useEffect(load, [load]);
   useEffect(() => {
