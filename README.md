@@ -346,6 +346,14 @@ Images are tagged with the first 12 characters of the commit (`ghcr.io/<owner>/i
 
 Verified on a scratch database: backup, restore (empty target, refusal on a non-empty one, `--force`, tampered and corrupt dumps, an interrupted restore) and `alembic downgrade`/`upgrade` between 0056 and 0055. `scripts/restore-drill.sh` rehearses the whole cycle in throwaway compose projects (`ifora-drill-*`, no host ports, never your real volumes): it populates a database through the API, backs it up, restores into an empty stack, signs in on the restored data, checks that a second restore is refused, and then follows steps 2 to 5 with two real release images (downgrade with the newer image, run the older one). `scripts/ci-deploy.sh` itself is not part of the drill because it only targets the real stacks, so step 5 is the one part not rehearsed. Run it with `IFORA_DRILL_API_IMAGE=<image> IFORA_DRILL_OLD_IMAGE=<older image> scripts/restore-drill.sh`.
 
+### Credential lifecycle status (IFORA-31)
+
+- **Recipe and provisioning encryption (Fernet):** New writes use the current key. Reads can use the current or previous key during overlap. A successful startup or read does not show that all stored records have been rewritten. Do not retire the previous key on that evidence alone.
+- **SAML signing certificates:** A staged certificate is published before it becomes the active signer. Unexpired retired certificates remain published during the overlap. Staging by itself does not prove service providers have picked up the certificate.
+- **Provisioning credentials:** Replacement is write-only, and the audit record indicates whether the credential changed without including its value. The connection test checks the credential that is already stored. It is not a test-before-swap workflow.
+
+This is a code-based inventory, not a rotation runbook or a production-readiness claim. Bulk re-encryption and recovery have not been verified here. IFORA-31 remains open for that work and for credential expiry and test-before-swap behavior.
+
 ## Security
 
 - Passwords hashed with Argon2id
