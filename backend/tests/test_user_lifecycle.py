@@ -54,6 +54,22 @@ def test_admin_suspension_audit_identifies_actor_target_and_status_change(admin)
     assert event["target_id"] == str(uid)
     assert event["metadata"]["from"] == "active"
     assert event["metadata"]["changed"]["status"] == "suspended"
+    assert event["metadata"]["source"] == "admin_api"
+
+
+def test_bulk_admin_suspension_tags_the_audit_without_duplicate_noop_event(admin):
+    uid = mk_user(admin, "lifecycle-bulk-audit@example.com")
+    body = {"user_ids": [uid], "action": "suspend"}
+    for _ in range(2):
+        assert admin.post("/admin/users/bulk", body).status_code == 200
+    response = admin.get(f"/admin/audit?action=USER_STATUS_CHANGED&target_type=user&target_id={uid}")
+    assert response.status_code == 200
+    [event] = response.json()["Resources"]
+    assert event["actor_id"] == str(admin.user.id)
+    assert event["target_id"] == str(uid)
+    assert event["metadata"]["from"] == "active"
+    assert event["metadata"]["changed"]["status"] == "suspended"
+    assert event["metadata"]["source"] == "admin_bulk"
 
 
 def test_every_okta_status_is_accepted_and_junk_is_not(admin):
