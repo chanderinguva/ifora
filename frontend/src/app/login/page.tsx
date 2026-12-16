@@ -327,7 +327,7 @@ export default function LoginPage() {
               <Input
                 id="email"
                 type="email"
-                placeholder="admin@identityforge.local"
+                placeholder="you@example.com"
                 {...register("email")}
                 autoComplete="email"
                 disabled={isSubmitting}
