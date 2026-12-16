@@ -133,6 +133,44 @@ class BackupRestore(unittest.TestCase):
         self.assertEqual(source["action"], "USER_STATUS_CHANGED")
         self.assertEqual(restored, source)
 
+    def test_restore_reapplies_disposable_audit_runtime_grants(self):
+        source = self.start("roles-src")
+        self.sql(source, SCHEMA)
+        roles = "CREATE ROLE audit_owner; CREATE ROLE audit_migrator; CREATE ROLE audit_runtime;"
+        ownership = ("GRANT USAGE ON SCHEMA public TO audit_owner, audit_runtime; "
+                     "GRANT audit_owner TO audit_migrator; ALTER TABLE audit_events OWNER TO audit_owner;")
+        grants = "SET ROLE audit_owner; GRANT SELECT, INSERT ON audit_events TO audit_runtime; RESET ROLE;"
+        privileges = '''SELECT
+            has_table_privilege('audit_runtime', 'audit_events', 'SELECT'),
+            has_table_privilege('audit_runtime', 'audit_events', 'INSERT'),
+            has_table_privilege('audit_runtime', 'audit_events', 'UPDATE'),
+            has_table_privilege('audit_runtime', 'audit_events', 'DELETE'),
+            has_table_privilege('audit_runtime', 'audit_events', 'TRUNCATE'),
+            pg_has_role('audit_runtime', 'audit_owner', 'MEMBER'),
+            pg_has_role('audit_migrator', 'audit_owner', 'MEMBER');'''
+        self.sql(source, roles + ownership + grants)
+        self.assertEqual(self.sql(source, privileges), "t|t|f|f|f|f|t")
+        self.sql(source, '''SET ROLE audit_runtime;
+            INSERT INTO audit_events VALUES
+                (2, 1, '2026-01-02 00:00:00+00', 'USER_STATUS_CHANGED', 'user', '2', '{"source":"synthetic"}');
+            RESET ROLE;''')
+        query = "SET ROLE audit_runtime; SELECT to_jsonb(event) FROM audit_events AS event WHERE id = 2;"
+        appended = json.loads(self.sql(source, query))
+        self.assertEqual(appended["id"], 2)
+
+        backup_dir = self.work / "role-fixture"
+        result = self.script("backup.sh", container=source, directory=backup_dir)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.reset_dst()
+        self.sql(self.dst, roles)
+        result = self.script("restore.sh", str(next(backup_dir.glob("ifora-*.dump"))), container=self.dst)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(self.sql(self.dst, privileges), "f|f|f|f|f|f|f")
+        self.sql(self.dst, ownership + grants)
+        self.assertEqual(self.sql(self.dst, privileges), "t|t|f|f|f|f|t")
+        self.assertEqual(json.loads(self.sql(self.dst, query)), appended)
+
+
     def test_tampered_dump_is_refused_before_touching_the_target(self):
         self.reset_dst()
         bad = self.work / "tampered.dump"
