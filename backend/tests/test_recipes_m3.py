@@ -188,6 +188,39 @@ def test_approval_waits_then_approve_runs_the_then_branch(db, admin):
     assert db.query(AuditEvent).filter(AuditEvent.action == "RECIPE_APPROVAL_DECIDED").count() == 1
 
 
+def test_approval_pending_job_keeps_its_published_version_after_republish(db, admin):
+    rid = approval_recipe(admin)
+    pending = waiting_job(db, admin, rid)
+    pending_id = pending.id
+    assert pending.version == 1
+
+    updated = admin.put(f"/admin/recipes/{rid}", {
+        "name": "Recipe 1",
+        "definition": definition("manual", [LOG("new_only", "published in version two")]),
+    })
+    assert updated.status_code == 200, updated.text
+    published = admin.post(f"/admin/recipes/{rid}/publish")
+    assert published.status_code == 200, published.text
+    assert published.json()["published_version"] == 2
+    db.expire_all()
+    assert db.get(RecipeJob, pending_id).status == "waiting"
+
+    assert admin.post(f"/admin/recipes/jobs/{pending_id}/approve").status_code == 200
+    run_worker()
+    (finished,) = jobs(db, rid)
+    assert finished.id == pending_id and finished.version == 1 and finished.status == "succeeded"
+    outputs = {s.step_id: s.output for s in steps_of(db, pending_id)}
+    assert outputs["ask"]["decision"] == "approved"
+    assert outputs["end"]["message"] == "finished"
+    assert "new_only" not in outputs
+
+    assert admin.post(f"/admin/recipes/{rid}/run", {}).status_code == 202
+    run_worker()
+    _, latest = jobs(db, rid)
+    assert latest.version == 2 and latest.status == "succeeded"
+    assert [(s.step_id, s.output["message"]) for s in steps_of(db, latest.id)] == [("new_only", "published in version two")]
+
+
 def test_deny_runs_the_else_branch(db, admin):
     rid = approval_recipe(admin)
     j = waiting_job(db, admin, rid)
