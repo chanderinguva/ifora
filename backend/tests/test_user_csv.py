@@ -187,3 +187,28 @@ def test_group_resolution_and_invite_choice_are_part_of_the_preview(admin, db):
     assert imp(admin, text).json()["valid"] == 1
     assert imp(admin, text, dry_run=False, plan_id=preview["plan_id"]).status_code == 409
     assert db.query(User).filter_by(email="plan.group@example.com").count() == 0
+
+
+def test_role_group_eligibility_change_stops_import_before_other_rows_apply(admin, db):
+    from backend.app.admin_roles.models import GroupAdminRole
+
+    group = Group(name="Later Protected")
+    db.add(group)
+    db.commit()
+    text = HEAD + (
+        "Plan,Plain,plan.plain,plan.plain@example.com,Employee,,\r\n"
+        "Plan,Protected,plan.protected,plan.protected@example.com,Employee,,Later Protected\r\n"
+    )
+    before = imp(admin, text).json()
+    assert before["valid"] == 2
+    db.add(GroupAdminRole(group_id=group.id, role="report_admin"))
+    db.commit()
+    audit_count = db.query(AuditEvent).filter_by(action="USERS_IMPORTED").count()
+
+    rejected = imp(admin, text, dry_run=False, plan_id=before["plan_id"])
+    assert rejected.status_code == 409
+    assert db.query(User).filter(User.email.in_(["plan.plain@example.com", "plan.protected@example.com"])).count() == 0
+    assert db.query(AuditEvent).filter_by(action="USERS_IMPORTED").count() == audit_count
+    fresh = imp(admin, text).json()
+    assert fresh["valid"] == 1 and fresh["invalid"] == 1
+    assert fresh["results"][1]["errors"] == ["groups: only a super administrator may assign members to 'Later Protected'"]

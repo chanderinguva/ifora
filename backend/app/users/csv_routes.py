@@ -17,6 +17,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from backend.app import mailer
+from backend.app.admin_roles.resolve import role_group_ids
 from backend.app.audit.model import AuditAction, AuditEvent
 from backend.app.audit.service import record
 from backend.app.auth.deps import require_admin
@@ -107,17 +108,24 @@ def _msgs(e: ValidationError) -> List[str]:
     return [f"{'.'.join(str(p) for p in x['loc']) or 'row'}: {x['msg'].removeprefix('Value error, ')}" for x in e.errors()]
 
 
-def _plan(db: Session, row: Dict[str, str], keys: List[str], seen_email: set, seen_user: set, groups_by_name: Dict[str, Group]) -> Dict[str, Any]:
+def _group_names(row: Dict[str, str]) -> List[str]:
+    return [name.strip() for name in row.get(csvio.GROUPS, "").split(";") if name.strip()]
+
+
+def _plan(db: Session, row: Dict[str, str], keys: List[str], seen_email: set, seen_user: set,
+          groups_by_name: Dict[str, Group], protected_group_ids: set[int]) -> Dict[str, Any]:
     errors: List[str] = []
     profile = {}
     attrs = {k: row[k] for k in keys if row.get(k, "") != ""}
     group_ids: List[int] = []
-    for name in [g.strip() for g in row.get(csvio.GROUPS, "").split(";") if g.strip()]:
+    for name in _group_names(row):
         g = groups_by_name.get(name)
         if g is None:
             errors.append(f"groups: no group named '{name}'")
         elif g.is_system_group:
             errors.append(f"groups: '{name}' is a system group")
+        elif g.id in protected_group_ids:
+            errors.append(f"groups: only a super administrator may assign members to '{name}'")
         else:
             group_ids.append(g.id)
     try:
@@ -198,7 +206,12 @@ def import_users(body: ImportBody, request: Request, db: Session = Depends(get_d
     groups_by_name = {g.name: g for g in db.query(Group).all()}
     seen_email: set = set()
     seen_user: set = set()
-    plans = [(r, _plan(db, r, keys, seen_email, seen_user, groups_by_name)) for r in rows]
+    protected_group_ids: set[int] = set()
+    if (body.dry_run or body.plan_id is not None) and not actor.is_super_admin:
+        # The same eligibility predicate as create_user's final guard, evaluated once per file.
+        referenced_ids = {groups_by_name[name].id for row in rows for name in _group_names(row) if name in groups_by_name}
+        protected_group_ids = set(role_group_ids(db, referenced_ids))
+    plans = [(r, _plan(db, r, keys, seen_email, seen_user, groups_by_name, protected_group_ids)) for r in rows]
     plan_id = _preview_id(db, actor, body, digest, plans, email_configured) if body.dry_run or body.plan_id is not None else None
     if not body.dry_run and body.plan_id is not None:
         if plan_id is None or not hmac.compare_digest(body.plan_id.encode(), plan_id.encode()):
