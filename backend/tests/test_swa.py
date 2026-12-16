@@ -73,10 +73,14 @@ def test_config_requires_swa_mode_and_blocks_mode_change(super_admin):
 
 def test_admin_endpoints_are_admin_only(db, super_admin, member):
     a = swa_app(super_admin)
+    before = super_admin.get(f"/admin/applications/{a}/swa")
+    assert before.status_code == 200
     assert member.get(f"/admin/applications/{a}/swa").status_code == 403
     assert member.put(f"/admin/applications/{a}/swa", {"login_url": LOGIN, "username_field": "u", "password_field": "p"}).status_code == 403
     assert member.get(f"/admin/applications/{a}/swa/credentials").status_code == 403
     assert member.delete(f"/admin/applications/{a}/swa/credentials/1").status_code == 403
+    after = super_admin.get(f"/admin/applications/{a}/swa")
+    assert after.status_code == 200 and after.json() == before.json()
 
 
 # ---- the vault -------------------------------------------------------------------------------------------------------

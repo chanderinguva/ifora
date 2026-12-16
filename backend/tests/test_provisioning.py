@@ -156,6 +156,9 @@ def test_provisioning_follows_the_applications_area_like_okta(db, super_admin, a
         assert w.delete(base).status_code == 403, role
         assert w.post(f"{base}/test").status_code == 403, role
         assert w.post("/admin/provisioning-apps", {"name": "z", "kind": "scim", "base_url": BASE, "auth_type": "bearer", "secret": "t"}).status_code == 403, role
+    unchanged = super_admin.get(f"/admin/provisioning-apps/{app['id']}")
+    assert unchanged.status_code == 200
+    assert unchanged.json()["description"] == app["description"]
     # an app admin and an org admin each create, and each manages the other's (and the super admin's) apps
     mine = make_app(appadmin, name="By app admin")
     theirs = make_app(admin, name="By org admin")

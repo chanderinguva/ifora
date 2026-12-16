@@ -45,7 +45,12 @@ def test_members_cannot_use_the_admin_api(super_admin, member):
     a = mkapp(super_admin)
     assert member.get("/admin/applications").status_code == 403
     assert member.post("/admin/applications", {"name": "X", "sign_on_mode": "none"}).status_code == 403
-    assert member.post(f"/admin/applications/{a['id']}/assignments", {"user_id": member.user.id}).status_code == 403
+    assignments = f"/admin/applications/{a['id']}/assignments"
+    before = super_admin.get(assignments)
+    assert before.status_code == 200
+    assert member.post(assignments, {"user_id": member.user.id}).status_code == 403
+    after = super_admin.get(assignments)
+    assert after.status_code == 200 and after.json() == before.json()
 
 
 def test_assignment_rules(db, super_admin, member):
