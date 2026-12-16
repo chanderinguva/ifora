@@ -287,6 +287,17 @@ Paste the `make check` output into the pull request (see `.github/pull_request_t
 - `make test-backend` needs the compose stack up (it reuses the `ifora-api` image, network and env). It runs `scripts/test_backend.sh`, which starts a throwaway container with this checkout mounted, so the running container's baked code is not what is tested. Pass pytest args with `make test-backend PYTEST_ARGS="tests/test_foo.py -x"`. Fixtures create a database on the shared dev Postgres, so never point it at production.
 - Server-side branch protection is not available on this repository's GitHub plan (the API returns 403 "Upgrade to GitHub Pro"). As a local substitute, `.githooks/pre-push` refuses any push to `main` or `master` (commits, force-pushes and deletions). It only protects machines that ran `make hooks`, and `git push --no-verify` bypasses it, so this is a guard against mistakes, not an enforced control. Changes reach `main` through a reviewed PR merged on GitHub.
 
+## Direct Docker release to demo and Ifora
+
+Use this path when releasing from the deployment Mac without Drone, GitHub Actions, or publishing application images. Confirm no other rollout is in progress before starting.
+
+1. **Pin the release.** Use a clean detached checkout of the full approved commit SHA. Verify `git rev-parse HEAD` equals that SHA, and record the current images and database revision of each stack separately.
+2. **Build locally.** Use the backend Dockerfile for API and worker and the frontend Dockerfile for each site's existing target and public URL. Tag the local images with the names expected by [the deploy helper](scripts/ci-deploy.sh): the first 12 SHA characters for API and worker, with `-demo` and `-local` suffixes for frontend. Inspect all four exact local tags before deploying; a missing image makes the helper try to pull it. Do not use the helper's `build` action, which publishes to the registry.
+3. **Back up demo and deploy.** Back up `ifora-demo-postgres` with `IFORA_PG_CONTAINER=ifora-demo-postgres scripts/backup.sh --dir <private-demo-backup-dir>`. Keep the dump and manifest outside the checkout; verify the checksum and, before a migration, rehearse restore into an isolated scratch database. With the repository's `IMAGE_OWNER` set, run `scripts/ci-deploy.sh deploy demo "$SHA"` from the pinned checkout.
+4. **Verify demo before promoting.** Confirm the running images, database revision, API/worker health, and the served UI on `demo.ifora.app`. Sign in using an approved test account and smoke-test the changed behavior. A sign-in redirect alone does not count. If a check fails, stop before touching `ifora.app`.
+5. **Repeat on Ifora.** Use a fresh private backup of `ifora-postgres`, never the demo dump. Deploy with `scripts/ci-deploy.sh deploy local "$SHA"`, preserve the existing stack configuration and secrets, then repeat the signed-in smoke checks on `ifora.app`. Record both sites' full SHA, actual running images, migration revision and results.
+6. **On a partial deploy, stop.** Check running images, the database revision and readiness before retrying. A previous image is safe only if it is compatible with the schema and data already on disk. Never automatically downgrade or restore a live database; get explicit approval for a recovery plan, since a restore can discard writes made after the backup.
+
 ## Backup, restore and rollback
 
 ### Backup
