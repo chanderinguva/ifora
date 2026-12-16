@@ -89,6 +89,23 @@ def test_decisions_are_single_use(db, super_admin, member):
     assert db.query(ApplicationAssignment).filter(ApplicationAssignment.user_id == member.user.id).count() == 1
 
 
+def test_personal_list_shows_each_requester_their_own_request(db, super_admin, member):
+    other = user(db, "other@example.com")
+    app = open_app(super_admin)
+
+    created_ids = []
+    for requester in (member, other):
+        created = requester.post(R + "/requests", {"application_id": app["id"]})
+        assert created.status_code == 201
+        created_ids.append(created.json()["id"])
+    assert created_ids[0] != created_ids[1]
+
+    for requester, request_id in zip((member, other), created_ids, strict=True):
+        listed = requester.get(R + "/requests")
+        assert listed.status_code == 200
+        assert [item["id"] for item in listed.json()["items"]] == [request_id]
+
+
 def test_cancel_own_only(db, super_admin, member):
     a = open_app(super_admin)
     rid = member.post(R + "/requests", {"application_id": a["id"]}).json()["id"]
