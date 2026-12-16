@@ -44,6 +44,18 @@ def test_suspending_keeps_groups_but_blocks_sign_in(admin, db):
     assert admin.get(f"/admin/users/{uid}").json()["status"] == "suspended"
 
 
+def test_admin_suspension_audit_identifies_actor_target_and_status_change(admin):
+    uid = mk_user(admin, "lifecycle-audit@example.com")
+    assert admin.patch(f"/admin/users/{uid}", {"status": "suspended"}).status_code == 200
+    response = admin.get(f"/admin/audit?action=USER_STATUS_CHANGED&target_type=user&target_id={uid}")
+    assert response.status_code == 200
+    [event] = response.json()["Resources"]
+    assert event["actor_id"] == str(admin.user.id)
+    assert event["target_id"] == str(uid)
+    assert event["metadata"]["from"] == "active"
+    assert event["metadata"]["changed"]["status"] == "suspended"
+
+
 def test_every_okta_status_is_accepted_and_junk_is_not(admin):
     uid = mk_user(admin, "lc5@example.com")
     for s in ("staged", "provisioned", "recovery", "password_expired", "locked_out", "suspended", "deprovisioned", "active"):
