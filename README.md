@@ -349,8 +349,8 @@ Verified on a scratch database: backup, restore (empty target, refusal on a non-
 ### Recovery evidence checklist (IFORA-39)
 
 - **Pre-release validation:** Record the release commit and expected database revision, whether the backup checksum matched, and whether an isolated copy restored and upgraded. List any application checks not run. This is release evidence, not a recovery-time or data-loss measurement.
-- **Disposable restore drill:** Record the test date, commit, database revision, synthetic dataset size, and recovery time from the start of the restore through readiness and a successful sign-in. Compare a known synthetic write recorded before the backup with the newest write recovered to measure the simulated data loss. Record rollback separately as passed, failed, or not exercised.
-- **Production recovery:** Report production recovery time (RTO) or acceptable data-loss window (RPO) targets separately from observed results. Do not substitute disposable timings or a successful backup check for measured production evidence. Mark measurements not taken as unmeasured.
+- **Disposable restore drill:** Record the test date, commit, database revision, synthetic dataset size, and recovery time from the start of the restore through readiness and a successful sign-in. Compare the timestamp of the last synthetic write before the simulated outage with the newest write recovered to measure the simulated data-loss window. Record rollback separately as passed, failed, or not exercised.
+- **Production recovery:** Report the production recovery time objective (RTO) and recovery point objective (RPO) separately from observed recovery time and data loss. Do not substitute disposable timings or a successful backup check for measured production evidence. Mark measurements not taken as unmeasured.
 
 Keep backup locations, credentials and user data out of shared evidence.
 
