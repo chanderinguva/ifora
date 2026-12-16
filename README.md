@@ -354,6 +354,10 @@ Verified on a scratch database: backup, restore (empty target, refusal on a non-
 
 Keep backup locations, credentials and user data out of shared evidence.
 
+**Disposable drill, 2026-12-16 at 14:25 UTC:** Runtime commit `6013f944574bec72268d8b66b05355d5d2c21bb6`, database revision `0066`. The source and restored destination matched on checked counts: 26 synthetic users (25 fixtures and one admin), 3 groups, and 1 tenant. The admin and a seeded user signed in on the restored stack. A repeat restore into the non-empty destination was refused.
+
+Measured separately: backup **1.4 s**, restore **3.1 s**, API startup **4.4 s**. These are stage timings, not end-to-end recovery time. Rollback and data freshness were not measured. The disposable stacks were removed and live releases were unchanged.
+
 ### Credential lifecycle status (IFORA-31)
 
 - **Recipe and provisioning encryption (Fernet):** New writes use the current key. Reads can use the current or previous key during overlap. A successful startup or read does not show that all stored records have been rewritten. Do not retire the previous key on that evidence alone.
