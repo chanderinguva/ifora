@@ -4,6 +4,7 @@ import csv
 import io
 from datetime import datetime, timedelta, timezone
 
+from backend.app.audit.model import AuditAction, AuditEvent
 from tests.conftest import make_user
 
 
@@ -49,6 +50,31 @@ def test_export_csv_and_it_is_audited(admin):
     assert all(row[5] == "LOGIN_SUCCESS" for row in rows[1:])
     logged = admin.get("/admin/audit?action=AUDIT_EXPORTED").json()
     assert logged["totalResults"] == 1 and logged["Resources"][0]["metadata"]["filters"]["action"] == "LOGIN_SUCCESS"
+
+
+def test_csv_export_matches_filtered_system_log(db, admin):
+    selected = make_user(db, "audit-selected@example.com")
+    other = make_user(db, "audit-other@example.com")
+    now = datetime.now(timezone.utc)
+    matching = []
+    for offset, uid in enumerate((selected.id, other.id, selected.id)):
+        event = AuditEvent(AuditAction.USER_STATUS_CHANGED, target_type="user", target_id=str(uid))
+        event.timestamp = now + timedelta(seconds=offset)
+        db.add(event)
+        db.flush()
+        if uid == selected.id:
+            matching.append(str(event.id))
+    db.commit()
+
+    filters = f"target_type=user&target_id={selected.id}"
+    listing = admin.get(f"/admin/audit?{filters}")
+    export = admin.get(f"/admin/audit/export?{filters}")
+    assert listing.status_code == export.status_code == 200
+    events = listing.json()["Resources"]
+    rows = list(csv.DictReader(io.StringIO(export.text)))
+    assert len(events) == len(rows) == 2
+    assert [row["id"] for row in rows] == [str(event["id"]) for event in events] == matching[::-1]
+    assert all(row["target_id"] == str(selected.id) for row in rows)
 
 
 def test_export_neutralises_spreadsheet_formulas():
