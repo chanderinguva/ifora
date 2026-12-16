@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,17 +40,32 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
   const [cols, setCols] = useState<Columns | null>(null);
   const [text, setText] = useState("");
   const [fileName, setFileName] = useState("");
+  const fileSelection = useRef(0);
+  const [reading, setReading] = useState(false);
   const [invite, setInvite] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { http<Columns>("/admin/users/import-columns").then(setCols).catch(() => {}); }, []);
 
-  async function pick(f: File | undefined) {
-    setResult(null); setError("");
+  async function pick(input: HTMLInputElement) {
+    const f = input.files?.[0];
+    const selection = ++fileSelection.current;
+    setResult(null); setError(""); setText("");
+    setFileName(f?.name ?? "");
+    setReading(!!f);
     if (!f) return;
-    setFileName(f.name);
-    setText(await f.text());
+    try {
+      const csv = await f.text();
+      if (selection === fileSelection.current) setText(csv);
+    } catch {
+      if (selection === fileSelection.current) {
+        input.value = "";
+        setError("Could not read this CSV file. Choose it again or select another file.");
+      }
+    } finally {
+      if (selection === fileSelection.current) setReading(false);
+    }
   }
   async function send(dry: boolean) {
     setBusy(true); setError("");
@@ -70,7 +85,7 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
           Up to {cols?.max_rows ?? 500} rows. <button type="button" className="underline underline-offset-4" onClick={template} data-testid="download-template">Download the template</button>.
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <input type="file" accept=".csv,text/csv" aria-label="CSV file" data-testid="csv-file" onChange={(e) => pick(e.target.files?.[0])} />
+          <input type="file" accept=".csv,text/csv" aria-label="CSV file" data-testid="csv-file" disabled={busy} onChange={(e) => pick(e.currentTarget)} />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={invite} disabled={!cols?.email_configured} onChange={(e) => setInvite(e.target.checked)} />
             Email each new user an invitation {!cols?.email_configured && "(email is not configured)"}
@@ -79,7 +94,7 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
         {!invite && <p className="text-xs text-muted-foreground">Without invitations, new users are created as <b>staged</b>; invite them later from their page.</p>}
         {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
         <div className="flex gap-2">
-          <Button disabled={!text || busy} onClick={() => send(true)} data-testid="csv-check">Check file</Button>
+          <Button disabled={!text || busy || reading} onClick={() => send(true)} data-testid="csv-check">{reading ? "Reading file…" : "Check file"}</Button>
           <Button disabled={!result?.dry_run || result.valid === 0 || busy} onClick={() => send(false)} data-testid="csv-import">
             {result?.dry_run && result.valid > 0 ? `Import ${result.valid} user${result.valid === 1 ? "" : "s"}` : "Import"}
           </Button>
