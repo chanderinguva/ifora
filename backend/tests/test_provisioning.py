@@ -355,11 +355,12 @@ def test_server_errors_retry_with_backoff_then_succeed(db, admin, super_admin, r
     assert len(remote.users) == 1 and tasks(db, app)[0].status == "succeeded"
 
 
-def test_503_honours_retry_after_and_resumes_when_due(db, admin, super_admin, remote):
+@pytest.mark.parametrize("header, delay", [("120", 120), ("7200", 3600), ("not-a-delay", 15)])
+def test_503_schedules_a_bounded_retry_and_resumes_when_due(db, admin, super_admin, remote, header, delay):
     app = enable(super_admin, make_app(super_admin))
     remote.script.append((
         lambda method, path: method == "GET" and path == "/Users",
-        httpx.Response(503, headers={"Retry-After": "120"}, json={}),
+        httpx.Response(503, headers={"Retry-After": header}, json={}),
     ))
     user = new_user(admin, "retry503@example.com")
     assign_user(admin, app, user["id"])
@@ -367,10 +368,10 @@ def test_503_honours_retry_after_and_resumes_when_due(db, admin, super_admin, re
     run(at)
     (task,) = tasks(db, app)
     assert task.status == "queued" and task.attempts == 1
-    assert task.next_run_at == at + timedelta(seconds=120)
-    run(at + timedelta(seconds=119))
+    assert task.next_run_at == at + timedelta(seconds=delay)
+    run(at + timedelta(seconds=delay - 1))
     assert not remote.users
-    run(at + timedelta(seconds=120))
+    run(at + timedelta(seconds=delay))
     assert len(remote.users) == 1
     assert tasks(db, app)[0].status == "succeeded"
 
