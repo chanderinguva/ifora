@@ -109,10 +109,11 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
         {result && (
           <div data-testid="csv-result" className="space-y-2">
             <p className="text-sm">
-              {fileName}: {result.total} rows, <Badge tone="good">{result.valid} {result.dry_run ? "valid" : "created"}</Badge>{" "}
-              {result.invalid > 0 && <Badge tone="bad">{result.invalid} with problems</Badge>}
+              {fileName}: {result.total} rows, <Badge tone="good">{result.dry_run ? `${result.valid} eligible in this preview` : `${result.created} created`}</Badge>{" "}
+              {result.invalid > 0 && <Badge tone="bad">{result.invalid} {result.dry_run ? "to skip" : "with problems"}</Badge>}
               {!result.dry_run && ` (${result.outcome})`}
             </p>
+            {result.dry_run && <p className="text-sm text-muted-foreground">No users have been created yet.</p>}
             {failed.length > 0 && (
               <div className="max-h-64 overflow-auto rounded border">
                 <table className="w-full"><thead className="border-b"><tr><th className={th}>Line</th><th className={th}>Row</th><th className={th}>Problem</th></tr></thead>

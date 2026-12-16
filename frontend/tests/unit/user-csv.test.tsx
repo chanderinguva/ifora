@@ -99,3 +99,39 @@ it("requires a fresh preview when the invitation choice changes", async () => {
     body: expect.objectContaining({ dry_run: false }),
   }));
 });
+
+it.each([
+  { valid: 2, invalid: 1, disabled: false },
+  { valid: 0, invalid: 3, disabled: true },
+])("shows eligibility and skips without implying users were created ($valid eligible)", async ({ valid, invalid, disabled }) => {
+  render(<ImportPanel onClose={vi.fn()} onImported={vi.fn()} onError={vi.fn()} />);
+  selectFile("people.csv", Promise.resolve("csv contents"));
+  await act(async () => {});
+  api.http.mockResolvedValueOnce({
+    dry_run: true, total: 3, valid, invalid, created: 0, plan_id: "current-preview",
+    results: [{ line: 2, name: "Example Row", ok: false, errors: ["Example problem"] }],
+  });
+  fireEvent.click(screen.getByTestId("csv-check"));
+  const result = await screen.findByTestId("csv-result");
+  expect(result).toHaveTextContent(`${valid} eligible in this preview`);
+  expect(result).toHaveTextContent(`${invalid} to skip`);
+  expect(result).toHaveTextContent("No users have been created yet");
+  expect(result).toHaveTextContent("Example problem");
+  expect((screen.getByTestId("csv-import") as HTMLButtonElement).disabled).toBe(disabled);
+});
+
+it.each([1, 0])("reports the actual created count after import: %i", async (created) => {
+  render(<ImportPanel onClose={vi.fn()} onImported={vi.fn()} onError={vi.fn()} />);
+  selectFile("people.csv", Promise.resolve("csv contents"));
+  await act(async () => {});
+  fireEvent.click(screen.getByTestId("csv-check"));
+  await screen.findByTestId("csv-result");
+  api.http.mockResolvedValueOnce({
+    dry_run: false, total: 3, valid: 2, invalid: 1, created, results: [], outcome: "staged",
+  });
+  fireEvent.click(screen.getByTestId("csv-import"));
+  expect(await screen.findByText(`${created} created`)).toBeInTheDocument();
+  expect(screen.getByTestId("csv-result")).toHaveTextContent("1 with problems");
+  expect(screen.getByTestId("csv-result")).toHaveTextContent("(staged)");
+  expect(screen.queryByText("No users have been created yet.")).not.toBeInTheDocument();
+});
