@@ -266,6 +266,27 @@ def test_audit_trail(db, admin):
     assert added["via_rule"] == rid
 
 
+def test_attribute_edits_audit_rule_membership_add_and_remove(db, admin):
+    gid = new_group(admin)
+    user = dept(db, "rule-audit@example.com", "Support")
+    rid = make_rule(admin, gid)
+    assert members(admin, gid) == {}
+
+    for department, action in (("Sales", "GROUP_MEMBER_ADDED"), ("Support", "GROUP_MEMBER_REMOVED")):
+        updated = admin.patch(f"/admin/users/{user.id}", {"profile_attributes": {"department": department}})
+        assert updated.status_code == 200, updated.text
+        expected = {user.email: rid} if department == "Sales" else {}
+        assert members(admin, gid) == expected
+        records = admin.get(f"/admin/audit?action={action}&target_type=group&target_id={gid}")
+        assert records.status_code == 200, records.text
+        event, = records.json()["Resources"]
+        assert event["actor_id"] == str(admin.user.id)
+        assert event["target_type"] == "group"
+        assert event["target_id"] == str(gid)
+        assert event["metadata"]["user_id"] == user.id
+        assert event["metadata"]["via_rule"] == rid
+
+
 # ---- create user: groups and generated password -------------------------------------------
 
 def test_create_user_with_groups_and_generated_password(db, admin):
