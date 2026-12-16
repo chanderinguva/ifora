@@ -109,6 +109,7 @@ export type Job = {
   executed_steps: number;
   in_handler?: boolean;
   approval?: { message: string; step_id: string; requested_at: string; expires_at?: string; decision: string | null } | null;
+  next_run_at?: string | null;
   cancel_requested?: boolean;
   rerun_of?: number | null;
   created_at: string;

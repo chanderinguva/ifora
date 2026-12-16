@@ -8,6 +8,22 @@ import { JobView, RecipeTabs } from "@/components/recipe-bits";
 import { http, pageQs, qs, type Page } from "@/lib/http";
 import { statusTone, type Job, type RecipeSummary } from "@/lib/recipes";
 
+function JobStatus({ job }: { job: Job }) {
+  const waiting = job.status === "waiting";
+  const approvalPending = waiting && job.mode === "live" && job.approval?.decision === null;
+  const label = approvalPending ? "Needs approval" : waiting ? "Waiting to resume" : job.status;
+  const time = approvalPending ? job.approval?.expires_at : waiting ? job.next_run_at : null;
+
+  return (
+    <>
+      <Badge tone={statusTone(job.status)}>{label}</Badge>
+      {time && <time dateTime={time} className="mt-1 block text-xs text-muted-foreground">
+        {approvalPending ? "Deadline: " : "Next check: "}{fmt(time)}
+      </time>}
+    </>
+  );
+}
+
 export default function JobHistoryPage() {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState("");
@@ -63,7 +79,7 @@ export default function JobHistoryPage() {
                 <td className={td}>#{j.id}{j.mode === "dry_run" ? " (test)" : ""}{j.rerun_of ? ` (re-run of #${j.rerun_of})` : ""}</td>
                 <td className={td}>{j.recipe_name ?? j.recipe_id}</td>
                 <td className={td}>{j.mode === "dry_run" ? "Draft validation" : `Published v${j.version ?? "?"}`}</td><td className={td}>{j.trigger_type}</td>
-                <td className={td}><Badge tone={statusTone(j.status)}>{j.status}</Badge></td>
+                <td className={td}><JobStatus job={j} /></td>
                 <td className={td}>{fmt(j.created_at)}</td>
                 <td className={td + " space-x-3 text-right"}>
                   {j.mode === "live" && (j.status === "failed" || j.status === "cancelled") && (
