@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -37,17 +37,27 @@ export function RecipeBuilder() {
   const [secret, setSecret] = useState<string | null>(null);
   const [test, setTest] = useState({ user_id: "", group_id: "", payload: "{}" });
   const [result, setResult] = useState<Job | null>(null);
-  const [versions, setVersions] = useState<{ version: number; published_at: string }[]>([]);
+  const versionRequest = useRef(0);
+  const [versionHistory, setVersionHistory] = useState<{ id: string; items: { version: number; published_at: string }[] | null } | null>(null);
+  const history = versionHistory?.id === id && recipe?.id === Number(id) ? versionHistory : null;
   const [recent, setRecent] = useState<Job[]>([]);
   const [hist] = useState({ past: [] as Definition[], future: [] as Definition[], last: 0, rev: 0 });
   const [resultRev, setResultRev] = useState(0);
 
   const adopt = (r: RecipeSummary) => { setRecipe(r); setName(r.name); setFolderId(r.folder_id ?? null); if (r.draft) setDef(r.draft); setDirty(false); };
+  const loadVersions = useCallback(() => {
+    const request = ++versionRequest.current;
+    setVersionHistory(null);
+    const settle = (items: { version: number; published_at: string }[] | null) => {
+      if (request === versionRequest.current) setVersionHistory({ id, items });
+    };
+    http<{ items: { version: number; published_at: string }[] }>(`/admin/recipes/${id}/versions`).then((v) => settle(v.items)).catch(() => settle(null));
+  }, [id]);
   const load = useCallback(() => {
     http<RecipeSummary>(`/admin/recipes/${id}`).then(adopt).catch((e) => setMsg({ ok: false, text: e.message }));
-    http<{ items: { version: number; published_at: string }[] }>(`/admin/recipes/${id}/versions`).then((v) => setVersions(v.items)).catch(() => {});
+    loadVersions();
     http<Page<Job>>(`/admin/recipes/jobs${qs({ recipe_id: id, count: 5 })}`).then((j) => setRecent(j.Resources)).catch(() => {});
-  }, [id]);
+  }, [id, loadVersions]);
   useEffect(load, [load]);
   useEffect(() => {
     http<RecipeMeta>("/admin/recipes/meta").then(setMeta).catch(() => {});
@@ -156,9 +166,12 @@ export function RecipeBuilder() {
           <Link className="mt-2 inline-block underline underline-offset-4" href={`/admin/recipes/jobs?recipe_id=${id}`}>Open job history</Link>
         </CardContent></Card>
         <Card><CardHeader className="py-3"><CardTitle className="text-base">Versions</CardTitle></CardHeader><CardContent className="text-sm">
-          {versions.length === 0 ? <span className="text-muted-foreground">Nothing published yet.</span> : <ul className="space-y-1">{versions.map((v) => (
+          {!history ? <p role="status" className="text-muted-foreground">Loading versions…</p>
+            : history.items === null ? <div className="flex flex-wrap items-center gap-2"><p role="status">Couldn’t load versions.</p><Button size="sm" variant="outline" onClick={loadVersions}>Retry</Button></div>
+            : history.items.length === 0 ? <p role="status" className="text-muted-foreground">Nothing published yet.</p>
+            : <ul className="space-y-1">{history.items.map((v) => (
             <li key={v.version} className="flex items-center justify-between gap-2">
-              <span>v{v.version} · {new Date(v.published_at).toLocaleString()}</span>
+              <div className="flex flex-wrap items-center gap-2"><span>v{v.version} · {new Date(v.published_at).toLocaleString()}</span>{recipe.published_version === v.version && <Badge tone="info">Current published</Badge>}</div>
               {canEdit && <Button size="sm" variant="ghost" aria-label={`Restore version ${v.version} to the draft`} onClick={() => act(async () => {
                 if (dirty && !window.confirm("This replaces your unsaved changes with version " + v.version + ". Continue?")) return;
                 hist.past.push(def); hist.future = []; hist.rev += 1;
