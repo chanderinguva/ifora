@@ -3,6 +3,7 @@
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -238,6 +239,10 @@ def create_user(
     db: Session = Depends(get_db),
     actor: User = Depends(require_admin),
 ):
+    return _create_user(body, request, db, actor)
+
+
+def _create_user(body: UserCreate, request: Request, db: Session, actor: User, *, csv_import_id: UUID | None = None):
     if body.is_admin and not actor.is_super_admin:
         raise HTTPException(status_code=403, detail="Only a super administrator can create administrators")
     if body.send_invite:
@@ -304,7 +309,10 @@ def create_user(
                 raise HTTPException(status_code=409, detail="User already exists")
             username = naming.generate_username(db, body.first_name, body.last_name, skip=attempt)
             email = body.email.lower() if body.email is not None else naming.email_for(username)
-    record(db, AuditAction.USER_CREATED, request, actor, user.id, "user", {"email": email, "username": username, "is_admin": body.is_admin})
+    metadata = {"email": email, "username": username, "is_admin": body.is_admin}
+    if csv_import_id is not None:
+        metadata.update(source="csv_import", import_id=str(csv_import_id))
+    record(db, AuditAction.USER_CREATED, request, actor, user.id, "user", metadata)
     if body.is_admin:
         _least_privilege(db, user, actor)
     for g in groups:

@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 from typing import Any, Dict, List, Optional
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -27,7 +28,7 @@ from backend.app.groups.model import Group, user_group_association
 from backend.app.profiles import catalog as profile_catalog
 from backend.app.users import csvio, lifecycle, naming
 from backend.app.users.model import User
-from backend.app.users.routes import UserCreate, _clean_attrs, create_user
+from backend.app.users.routes import UserCreate, _clean_attrs, _create_user
 
 router = APIRouter(prefix="/admin/users", tags=["users-csv"])
 EXPORT_LIMIT = 50_000
@@ -217,6 +218,7 @@ def import_users(body: ImportBody, request: Request, db: Session = Depends(get_d
         if plan_id is None or not hmac.compare_digest(body.plan_id.encode(), plan_id.encode()):
             raise HTTPException(status_code=409, detail="The import preview is out of date. Check the file again.")
         _check_apply(db, body, digest, email_configured)
+    import_id = None if body.dry_run else uuid4()
     results: List[Dict[str, Any]] = []
     created = 0
     for row, plan in plans:
@@ -226,7 +228,7 @@ def import_users(body: ImportBody, request: Request, db: Session = Depends(get_d
             b: UserCreate = plan["body"]
             b.send_invite, b.generate_password = body.send_invite, not body.send_invite
             try:
-                out = create_user(b, request, db, actor)
+                out = _create_user(b, request, db, actor, csv_import_id=import_id)
                 item.update(created=True, username=out["username"], email=out["email"])
                 created += 1
                 if not body.send_invite:
@@ -238,9 +240,10 @@ def import_users(body: ImportBody, request: Request, db: Session = Depends(get_d
                 item.update(ok=False, errors=[str(e.detail)])
         results.append(item)
     valid = sum(1 for r in results if r["ok"])
-    if not body.dry_run:
+    if import_id is not None:
         record(db, AuditAction.USERS_IMPORTED, request, actor, None, "user",
-               {"sha256": digest, "rows": len(results), "created": created, "failed": len(results) - created, "invited": body.send_invite})
+               {"sha256": digest, "rows": len(results), "created": created, "failed": len(results) - created,
+                "invited": body.send_invite, "source": "csv_import", "import_id": str(import_id)})
         db.commit()
     return {"dry_run": body.dry_run, "total": len(results), "valid": valid, "invalid": len(results) - valid, "created": created, "results": results,
             "outcome": "staged" if not body.send_invite else "invited", **({"plan_id": plan_id} if body.dry_run else {})}
