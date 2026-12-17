@@ -24,8 +24,23 @@ def test_deactivating_removes_the_user_from_every_group(admin):
     assert not (group_ids(admin, uid) & {g1, g2})
     counts = {g["id"]: g["member_count"] for g in admin.get("/admin/groups").json()["Resources"]}
     assert counts[g1] == 0 and counts[g2] == 0
-    audit = admin.get("/admin/audit?action=GROUP_MEMBER_REMOVED").json()
-    assert "deactivated" in str(audit)
+    summary = admin.get(f"/admin/audit?action=USER_DEACTIVATED&target_type=user&target_id={uid}")
+    assert summary.status_code == 200
+    event, = summary.json()["Resources"]
+    assert (event["actor_type"], event["actor_id"]) == ("user", str(admin.user.id))
+    assert (event["target_type"], event["target_id"]) == ("user", str(uid))
+    assert event["metadata"]["from"] == "active"
+    assert event["metadata"]["changed"]["status"] == "deprovisioned"
+    assert event["metadata"]["groups_removed"] == 2
+
+    for gid in (g1, g2):
+        removals = admin.get(f"/admin/audit?action=GROUP_MEMBER_REMOVED&target_type=group&target_id={gid}")
+        assert removals.status_code == 200
+        removal, = removals.json()["Resources"]
+        assert (removal["actor_type"], removal["actor_id"]) == ("user", str(admin.user.id))
+        assert (removal["target_type"], removal["target_id"]) == ("group", str(gid))
+        assert removal["metadata"]["user_id"] == uid
+        assert removal["metadata"]["reason"] == "deactivated"
 
 
 def test_reactivating_does_not_restore_manual_memberships(admin):
