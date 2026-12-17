@@ -220,3 +220,21 @@ def test_membership_statements_without_a_tenant_context_fail_closed():
     with pytest.raises(TenantContextMissing):
         s.execute(select(func.count()).select_from(m))
     s.close()
+
+
+def test_directory_import_report_is_tenant_scoped(db, tenant_b, super_admin):
+    from backend.app.audit.model import AuditAction, AuditEvent
+
+    local = AuditEvent(AuditAction.USERS_IMPORTED, metadata={"rows": 1, "created": 1, "failed": 0, "invited": False})
+    db.add(local)
+    db.commit()
+    other = b_session(tenant_b)
+    try:
+        other.add(AuditEvent(AuditAction.USERS_IMPORTED, metadata={"rows": 500, "created": 500, "failed": 0, "invited": True}))
+        other.commit()
+    finally:
+        other.close()
+    response = super_admin.get("/admin/audit/reports/directory-imports")
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    assert [item["id"] for item in response.json()["items"]] == [local.id]
