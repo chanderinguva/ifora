@@ -257,6 +257,29 @@ def test_condition_branches_and_stop_and_step_outputs(db, admin):
     assert [s["step_id"] for s in missing["steps"]] == ["a", "c", "c2", "stopit"]
 
 
+def test_published_recipe_repeats_pure_step_outputs_for_same_input(db, admin):
+    rid = make_recipe(admin, definition("manual", [
+        step("first", "log", {"message": "hello {{trigger.payload.name}}"}),
+        step("second", "log", {"message": "{{steps.first.output.message}} again"}),
+    ]))
+    job_ids = []
+    for _ in range(2):
+        response = admin.post(f"/admin/recipes/{rid}/run", {"payload": {"name": "world"}})
+        assert response.status_code == 202, response.text
+        job_ids.append(response.json()["id"])
+    assert job_ids[0] != job_ids[1]
+
+    run_worker()
+    for job_id in job_ids:
+        detail = admin.get(f"/admin/recipes/jobs/{job_id}")
+        assert detail.status_code == 200, detail.text
+        job = detail.json()
+        assert (job["version"], job["mode"], job["status"]) == (1, "live", "succeeded")
+        assert [(s["step_id"], s["output"]) for s in job["steps"]] == [
+            ("first", {"message": "hello world"}), ("second", {"message": "hello world again"}),
+        ]
+
+
 def test_dry_run_repeats_pure_step_outputs_for_same_input(admin):
     rid = make_recipe(admin, definition("manual", [
         step("first", "log", {"message": "hello {{trigger.payload.name}}"}),
