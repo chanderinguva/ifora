@@ -31,6 +31,7 @@ export default function RequestAccess() {
     (status === "all" || app.pending === (status === "pending")) &&
     (!term || app.name.toLowerCase().includes(term) || app.description?.toLowerCase().includes(term))
   ) ?? [];
+  const visibleIds = new Set(visible.map((app) => app.id));
 
   function clearFilters() {
     setQuery("");
@@ -62,7 +63,7 @@ export default function RequestAccess() {
   // A denied or canceled request can be sent again with the same reason, if the app can still be requested.
   function again(r: Req) {
     setMsg(null);
-    if (!visible.some((app) => app.id === r.application_id)) clearFilters();
+    if (!visibleIds.has(r.application_id)) clearFilters();
     setOpen(r.application_id);
     setReason(r.reason ?? "");
     requestAnimationFrame(() => document.getElementById(`why-${r.application_id}`)?.scrollIntoView({ block: "center" }));
@@ -99,8 +100,8 @@ export default function RequestAccess() {
       )}
       {items && items.length === 0 && <p className="mb-6 text-sm text-muted-foreground" data-testid="no-catalog">There is nothing to request right now.</p>}
       <ul className="mb-8 grid gap-3 sm:grid-cols-2" data-testid="catalog">
-        {visible.map((a) => (
-          <li key={a.id} className="rounded-xl border bg-card p-4 shadow-sm" data-testid={`catalog-${a.id}`}>
+        {items?.map((a) => (
+          <li key={a.id} hidden={!visibleIds.has(a.id)} className="rounded-xl border bg-card p-4 shadow-sm" data-testid={`catalog-${a.id}`}>
             <div className="flex items-center gap-3">
               <AppIcon path={`/me/access/catalog/${a.id}/icon`} name={a.name} hasIcon={a.has_icon} size={40} />
               <div className="min-w-0 flex-1"><div className="truncate font-medium">{a.name}</div>{a.description && <div className="line-clamp-2 text-xs text-muted-foreground">{a.description}</div>}</div>

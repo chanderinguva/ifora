@@ -54,7 +54,8 @@ it("preserves a request draft while filters temporarily hide its card", async ()
   fireEvent.change(screen.getByLabelText(/Why do you need it/), { target: { value: "Travel for onboarding" } });
   fireEvent.change(screen.getByLabelText("How long do you need it?"), { target: { value: "30" } });
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "billing" } });
-  expect(screen.queryByLabelText(/Why do you need it/)).not.toBeInTheDocument();
+  expect(screen.getByLabelText(/Why do you need it/)).not.toBeVisible();
+  expect(screen.queryByRole("button", { name: "Request Travel Planner" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
   expect(screen.getByLabelText(/Why do you need it/)).toHaveValue("Travel for onboarding");
   expect(screen.getByLabelText("How long do you need it?")).toHaveValue("30");
@@ -64,7 +65,7 @@ it("reveals a hidden catalog card when requesting again without submitting", asy
   render(<RequestAccess />);
   const search = await screen.findByRole("searchbox");
   fireEvent.change(search, { target: { value: "billing" } });
-  expect(screen.queryByTestId("catalog-1")).not.toBeInTheDocument();
+  expect(screen.getByTestId("catalog-1")).not.toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Request Travel Planner again" }));
   expect(search).toHaveValue("");
   expect(screen.getByLabelText(/Why do you need it/)).toHaveValue("Field visit");
@@ -86,4 +87,26 @@ it("shows the existing load error without presenting it as an empty catalog", as
   expect(await screen.findByText("Could not load apps")).toBeInTheDocument();
   expect(screen.queryByText("Loading apps…")).not.toBeInTheDocument();
   expect(screen.queryByText(/No apps match|nothing to request/)).not.toBeInTheDocument();
+});
+
+it("does not refetch mounted app icons when hidden results return", async () => {
+  api.http.mockImplementation(async (path: string) => ({
+    items: path === "/me/access/catalog" ? apps.map((app) => ({ ...app, has_icon: true })) : history,
+  }));
+  const fetchIcon = vi.fn().mockResolvedValue({ ok: false });
+  vi.stubGlobal("fetch", fetchIcon);
+  render(<RequestAccess />);
+  const search = await screen.findByRole("searchbox");
+  expect(fetchIcon).toHaveBeenCalledTimes(3);
+  expect(fetchIcon.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/api/v1/me/access/catalog/1/icon",
+    "/api/v1/me/access/catalog/2/icon",
+    "/api/v1/me/access/catalog/3/icon",
+  ]);
+  fireEvent.change(search, { target: { value: "billing" } });
+  expect(screen.getByTestId("catalog-1")).not.toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByTestId("catalog-1")).toBeVisible();
+  expect(fetchIcon).toHaveBeenCalledTimes(3);
+  expect(api.http.mock.calls).toEqual([["/me/access/catalog"], ["/me/access/requests"]]);
 });
