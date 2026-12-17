@@ -451,16 +451,31 @@ def test_permanent_error_fails_marks_the_link_audits_and_can_be_retried(db, admi
     assert remote.users["r1"]["title"] == "X" and links(db, app)[0].state == "synced"
 
 
-def test_attempts_are_capped(db, admin, super_admin, remote, monkeypatch):
+def test_exhausted_retries_are_visible_and_can_recover(admin, super_admin, remote, monkeypatch):
     from backend.app.config import settings
     monkeypatch.setattr(settings, "PROVISIONING_MAX_ATTEMPTS", 2)
     app = enable(super_admin, make_app(super_admin))
-    remote.script += [(lambda m, p: m == "GET", httpx.Response(500, json={}))] * 4
+    remote.script += [(lambda m, p: m == "GET", httpx.Response(503, json={}))] * 2
     u = new_user(admin, "oz@example.com")
     assign_user(admin, app, u["id"])
     run()
     run(later())
-    assert tasks(db, app)[0].status == "failed"
+
+    path = f"/admin/provisioning-apps/{app['id']}/tasks"
+    (failed,) = super_admin.get(f"{path}?status=failed").json()["items"]
+    assert failed["attempts"] == 2 and failed["finished_at"] is not None
+    assert remote.users == {}
+    assert super_admin.post(f"{path}/{failed['id']}/retry").status_code == 200
+    (queued,) = super_admin.get(f"{path}?status=queued").json()["items"]
+    assert queued["id"] == failed["id"] and queued["attempts"] == 0
+    assert queued["last_error"] is None and queued["finished_at"] is None
+
+    run(later())
+    (recovered,) = super_admin.get(f"{path}?status=succeeded").json()["items"]
+    assert recovered["id"] == failed["id"] and recovered["attempts"] == 1
+    assert super_admin.get(f"{path}?status=failed").json()["items"] == []
+    assert len(remote.users) == 1
+    assert super_admin.post(f"{path}/{failed['id']}/retry").status_code == 409
 
 
 def test_private_destinations_and_redirects_are_refused(db, admin, super_admin, rkey, monkeypatch):
