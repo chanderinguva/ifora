@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import String, cast, false, func, or_
 from sqlalchemy.orm import Session
@@ -120,6 +120,7 @@ class DirectoryImportSummary(BaseModel):
 class DirectoryImportPage(BaseModel):
     items: list[DirectoryImportSummary]
     total: int
+    as_of: datetime
 
 
 def _directory_import_counts(metadata) -> DirectoryImportCounts | None:
@@ -137,13 +138,17 @@ def _directory_import_counts(metadata) -> DirectoryImportCounts | None:
 def directory_imports(
     response: Response,
     days: Literal["7", "30"] = "7",
+    as_of: datetime | None = None,
     page: int = Query(1, ge=1, le=2_147_483_647),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ) -> DirectoryImportPage:
     """Read tenant-scoped import summaries without exposing raw audit metadata."""
     response.headers["Cache-Control"] = "no-store"
-    end = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    if as_of is not None and (as_of.utcoffset() is None or not now - timedelta(days=1) <= as_of <= now):
+        raise HTTPException(status_code=422, detail="Report window expired or invalid; reload the first page.")
+    end = now if as_of is None else as_of.astimezone(timezone.utc)
     query = db.query(AuditEvent.id, AuditEvent.timestamp, AuditEvent.event_metadata).filter(
         AuditEvent.action == AuditAction.USERS_IMPORTED.value,
         AuditEvent.timestamp >= end - timedelta(days=int(days)),
@@ -153,6 +158,7 @@ def directory_imports(
     return DirectoryImportPage(
         items=[DirectoryImportSummary(id=row.id, timestamp=row.timestamp, counts=_directory_import_counts(row.event_metadata)) for row in rows],
         total=query.count(),
+        as_of=end,
     )
 
 
