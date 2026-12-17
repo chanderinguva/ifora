@@ -457,6 +457,25 @@ def test_put_replaces_and_clears(scim):
     assert b["id"] == u["id"] and b["meta"]["created"] == u["meta"]["created"]
 
 
+def test_put_deactivation_audit_identifies_token_user_and_transition(scim, db):
+    user = mk(scim, "put-audit")
+    target_id = str(stored(db, user["id"]).id)
+    token_id = str(db.query(ScimToken.id).one().id)
+
+    response = scim.put(f"/Users/{user['id']}", user_body("put-audit", active=False))
+    assert response.status_code == 200 and response.json()["active"] is False
+    assert stored(db, user["id"]).status == "deprovisioned"
+
+    events = db.query(AuditEvent).filter_by(target_type="user", target_id=target_id).filter(
+        AuditEvent.action.like("SCIM_USER%"), AuditEvent.action != "SCIM_USER_CREATED").all()
+    event, = events
+    assert event.action == "SCIM_USER_DEACTIVATED"
+    assert (event.actor_type, event.actor_id) == ("scim_token", token_id)
+    assert event.event_metadata == {
+        "changed": ["active"], "from": "active", "to": "deprovisioned", "source": "scim",
+    }
+
+
 def test_profile_catalog_types_and_unknown_attributes(scim, super_admin):
     assert super_admin.post("/admin/profile-attributes", {"key": "badge", "display_name": "Badge", "data_type": "number"}).status_code == 201
     assert super_admin.post("/admin/profile-attributes", {"key": "remote", "display_name": "Remote", "data_type": "boolean"}).status_code == 201
