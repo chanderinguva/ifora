@@ -223,14 +223,18 @@ def test_membership_statements_without_a_tenant_context_fail_closed():
 
 
 def test_directory_import_report_is_tenant_scoped(db, tenant_b, super_admin):
+    from datetime import datetime, timezone
     from backend.app.audit.model import AuditAction, AuditEvent
 
     local = AuditEvent(AuditAction.USERS_IMPORTED, metadata={"rows": 1, "created": 1, "failed": 0, "invited": False})
+    local.timestamp = datetime.now(timezone.utc)
     db.add(local)
     db.commit()
     other = b_session(tenant_b)
     try:
-        other.add(AuditEvent(AuditAction.USERS_IMPORTED, metadata={"rows": 500, "created": 500, "failed": 0, "invited": True}))
+        remote = AuditEvent(AuditAction.USERS_IMPORTED, metadata={"rows": 500, "created": 500, "failed": 0, "invited": True})
+        remote.timestamp = local.timestamp
+        other.add(remote)
         other.commit()
     finally:
         other.close()
