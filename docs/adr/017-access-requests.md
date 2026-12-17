@@ -14,7 +14,7 @@ Keep the request and its decision separate from existing application assignments
 
 ## Consequences
 
-Access does not follow from submitting a request. Approval checks the application's and requester's current eligibility before assigning access. A request workflow is not a periodic access review campaign or downstream sign-in control.
+Access does not follow from submitting a request. Final approval requires an active application and requester, checks separation-of-duties conflicts, and grants access through the ordinary assignment path. A request workflow is not a periodic access review campaign or downstream sign-in control.
 
 ## Repository evidence
 

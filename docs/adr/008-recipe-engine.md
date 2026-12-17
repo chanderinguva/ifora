@@ -10,7 +10,7 @@ Identity changes can trigger workflows, but a failed or rolled-back change must 
 
 ## Decision
 
-- Publish versioned workflow definitions. Each job carries the definition and version it runs so later edits do not change the job in flight.
+- Publish versioned workflow definitions. Each job carries its definition snapshot; runs of a published recipe also record its version.
 - Emit supported recipe events into a transactional outbox. When emitted by audit recording, the outbox and audit entries use the same database session as the triggering change.
 - Dispatch committed events into jobs and execute them separately from the initiating request. The worker claims jobs with a lease; dispatch uses idempotency keys.
 
