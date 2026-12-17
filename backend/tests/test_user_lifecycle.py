@@ -1,5 +1,9 @@
 """Okta-style statuses and the default offboarding rule: deactivation removes every group membership."""
 
+import ast
+from collections import Counter
+from pathlib import Path
+
 from tests.conftest import STRONG
 
 
@@ -104,3 +108,29 @@ def test_okta_base_profile_attributes_exist(admin):
             "postal_address", "preferred_language", "locale", "timezone", "title", "user_type", "employee_number",
             "cost_center", "organization", "division", "department", "manager_id", "manager"}
     assert okta <= keys
+
+
+def test_lifecycle_audit_opt_outs_have_reviewed_replacements():
+    """Inventory explicit audit keyword opt-outs; integration tests prove the replacement events."""
+    app = Path(__file__).resolve().parents[1] / "app"
+    seen = Counter()
+    for path in app.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+        for call in ast.walk(tree):
+            if not isinstance(call, ast.Call) or getattr(call.func, "attr", getattr(call.func, "id", None)) != "set_status":
+                continue
+            if not any(arg.arg == "audit" and getattr(arg.value, "value", None) is not True for arg in call.keywords):
+                continue
+            scope = parents[call]
+            while not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+                scope = parents[scope]
+            seen[(path.relative_to(app).as_posix(), getattr(scope, "name", "<module>"))] += 1
+
+    assert seen == {
+        # SCIM_USER_ACTIVATED/DEACTIVATED: test_scim.py covers PATCH, PUT and soft DELETE.
+        ("scim/routes.py", "apply_user_update"): 2,
+        ("scim/routes.py", "delete_user"): 1,
+        # USER_ACTIVATED/DEACTIVATED with recipe/job/step attribution: test_recipes.py.
+        ("recipes/actions.py", "_set_status"): 1,
+    }, "Review changed opt-out callers and verify their replacement audit events."
