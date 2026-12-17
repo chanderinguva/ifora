@@ -114,6 +114,9 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
               {!result.dry_run && ` (${result.outcome})`}
             </p>
             {result.dry_run && <p className="text-sm text-muted-foreground">No users have been created yet.</p>}
+            {!result.dry_run && result.created > 0 && failed.length > 0 && (
+              <p className="text-sm text-muted-foreground">To retry, put only the rows listed below in a new CSV, fix their problems, then select <b>Check file</b>.</p>
+            )}
             {failed.length > 0 && (
               <div className="max-h-64 overflow-auto rounded border">
                 <table className="w-full"><thead className="border-b"><tr><th className={th}>Line</th><th className={th}>Row</th><th className={th}>Problem</th></tr></thead>
