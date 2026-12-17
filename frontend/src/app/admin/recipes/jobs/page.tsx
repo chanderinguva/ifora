@@ -24,13 +24,64 @@ function JobStatus({ job }: { job: Job }) {
   );
 }
 
+const JOB_HISTORY_PATH = "/admin/recipes/jobs";
+
+function selectedJobFromUrl(): number | null {
+  const values = new URLSearchParams(window.location.search).getAll("job_id");
+  if (values.length !== 1 || !/^[0-9]{1,10}$/.test(values[0])) return null;
+  const id = Number(values[0]);
+  return id > 0 && id <= 2_147_483_647 ? id : null;
+}
+
+function LinkedJobDetails({ jobId, onClose }: { jobId: number; onClose: () => void }) {
+  const [detail, setDetail] = useState<Job | "unavailable" | null>(null);
+  const [copyStatus, setCopyStatus] = useState("");
+
+  useEffect(() => {
+    let current = true;
+    http<Job>(`/admin/recipes/jobs/${jobId}`).then(
+      (job) => { if (current) setDetail(job.id === jobId ? job : "unavailable"); },
+      () => { if (current) setDetail("unavailable"); },
+    );
+    return () => { current = false; };
+  }, [jobId]);
+
+  async function copyLink() {
+    try {
+      const link = new URL(JOB_HISTORY_PATH, window.location.origin);
+      link.searchParams.set("job_id", String(jobId));
+      await navigator.clipboard.writeText(link.href);
+      setCopyStatus("Job link copied.");
+    } catch {
+      setCopyStatus("Couldn’t copy the job link. Try again.");
+    }
+  }
+
+  return (
+    <Card className="mt-6"><CardContent className="space-y-3 pt-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">
+          {detail && detail !== "unavailable" ? `Job #${detail.id} · ${detail.recipe_name}` : "Job details"}
+        </h2>
+        <div className="flex flex-wrap gap-3">
+          {detail && detail !== "unavailable" && <button type="button" className="text-sm underline" onClick={copyLink}>Copy job link</button>}
+          <button type="button" className="text-sm underline" onClick={onClose}>Close</button>
+        </div>
+      </div>
+      {detail === "unavailable" ? <p role="status">Job details unavailable</p>
+        : detail ? <JobView job={detail} /> : <p role="status">Loading job details…</p>}
+      {copyStatus && <p role="status" className="text-sm">{copyStatus}</p>}
+    </CardContent></Card>
+  );
+}
+
 export default function JobHistoryPage() {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState("");
   const [recipeId, setRecipeId] = useState("");
   const [data, setData] = useState<Page<Job> | null>(null);
   const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
-  const [open, setOpen] = useState<Job | null>(null);
+  const [selectedJob, setSelectedJob] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [worker, setWorker] = useState<{ worker_running: boolean; worker_last_seen: string | null } | null>(null);
@@ -42,6 +93,25 @@ export default function JobHistoryPage() {
   useEffect(load, [load]);
   useEffect(() => { const id = new URLSearchParams(window.location.search).get("recipe_id"); if (id && /^\d+$/.test(id)) setRecipeId(id); }, []);
   useEffect(() => { http<{ worker_running: boolean; worker_last_seen: string | null }>("/admin/recipes/status").then(setWorker).catch(() => {}); }, []);
+  useEffect(() => {
+    const syncSelection = () => setSelectedJob(selectedJobFromUrl());
+    syncSelection();
+    window.addEventListener("popstate", syncSelection);
+    return () => window.removeEventListener("popstate", syncSelection);
+  }, []);
+
+  function selectJob(id: number | null) {
+    const url = new URL(window.location.href);
+    if (id === null) {
+      url.searchParams.delete("job_id");
+      window.history.replaceState(null, "", url);
+    } else {
+      url.searchParams.set("job_id", String(id));
+      if (url.href !== window.location.href) window.history.pushState(null, "", url);
+    }
+    setSelectedJob(id);
+  }
+
   async function act(path: string, ok: string) {
     setErr(null); setNote(null);
     try { await http(path, { method: "POST" }); setNote(ok); load(); } catch (e) { setErr(e instanceof Error ? e.message : "Failed"); }
@@ -94,7 +164,7 @@ export default function JobHistoryPage() {
                   {j.mode === "live" && (j.status === "queued" || j.status === "running" || j.status === "waiting") && !j.cancel_requested && (
                     <button className="underline underline-offset-4" onClick={() => act(`/admin/recipes/jobs/${j.id}/cancel`, `Job #${j.id} will stop`)}>Cancel</button>
                   )}
-                  <button className="underline underline-offset-4" onClick={() => http<Job>(`/admin/recipes/jobs/${j.id}`).then(setOpen).catch((e) => setErr(e.message))}>Details</button></td>
+                  <button className="underline underline-offset-4" onClick={() => selectJob(j.id)}>Details</button></td>
               </tr>
             ))}
             {data && data.Resources.length === 0 && <tr><td className={td} colSpan={7}>No jobs yet.</td></tr>}
@@ -102,12 +172,7 @@ export default function JobHistoryPage() {
         </table>
       </CardContent></Card>
       {data && <Pager page={page} pageSize={20} total={data.totalResults} onPage={setPage} />}
-      {open && (
-        <Card className="mt-6"><CardContent className="space-y-3 pt-6">
-          <div className="flex items-center justify-between"><h2 className="font-semibold">Job #{open.id} · {open.recipe_name}</h2><button className="text-sm underline" onClick={() => setOpen(null)}>Close</button></div>
-          <JobView job={open} />
-        </CardContent></Card>
-      )}
+      {selectedJob !== null && <LinkedJobDetails key={selectedJob} jobId={selectedJob} onClose={() => selectJob(null)} />}
     </div>
   );
 }
