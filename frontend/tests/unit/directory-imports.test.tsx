@@ -27,3 +27,15 @@ it("offers retry and reloads when the date range changes", async () => {
   fireEvent.change(screen.getByLabelText("Date range"), { target: { value: "30" } });
   expect(api.http).toHaveBeenLastCalledWith("/admin/audit/reports/directory-imports?days=30&page=1");
 });
+
+it("reuses the server UTC anchor across pages and resets it for a different range", async () => {
+  api.http.mockResolvedValue({
+    items: [{ id: 1, timestamp: "2026-12-17T20:00:00Z", counts: null }], total: 26,
+    as_of: "2026-12-17T21:00:00Z",
+  });
+  render(<DirectoryImportsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  expect(api.http).toHaveBeenLastCalledWith("/admin/audit/reports/directory-imports?days=7&page=2&as_of=2026-12-17T21%3A00%3A00Z");
+  fireEvent.change(screen.getByLabelText("Date range"), { target: { value: "30" } });
+  expect(api.http).toHaveBeenLastCalledWith("/admin/audit/reports/directory-imports?days=30&page=1");
+});
