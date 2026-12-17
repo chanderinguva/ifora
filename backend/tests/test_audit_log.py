@@ -160,7 +160,9 @@ def test_directory_import_report_projects_only_retained_summaries(db, admin, sup
     assert all(set(item) == {"id", "timestamp", "counts"} for item in first["items"])
     assert "not-public" not in response.text and "sha256" not in response.text
     assert [item["id"] for item in admin.get(path + "?days=30&page=2").json()["items"]] == [current[1].id, current[0].id, old.id]
-    db.add(AuditEvent(AuditAction.USERS_IMPORTED, metadata=valid))
+    arriving = AuditEvent(AuditAction.USERS_IMPORTED, metadata=valid)
+    arriving.timestamp = datetime.now(timezone.utc)
+    db.add(arriving)
     db.commit()
     anchored = admin.get(path, params={"page": 2, "as_of": first["as_of"]}).json()
     assert anchored["total"] == 27
