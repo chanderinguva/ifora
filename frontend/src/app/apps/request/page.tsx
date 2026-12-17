@@ -4,13 +4,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge, PageHeader, fmt } from "@/components/bits";
+import { Input } from "@/components/ui/input";
+import { Badge, PageHeader, fieldClass, fmt } from "@/components/bits";
 import { AppIcon } from "@/components/app-icon";
 import { http } from "@/lib/http";
 
 type Item = { id: number; name: string; description: string | null; has_icon: boolean; pending: boolean; reason_required: boolean; durations: number[] };
 type Req = { id: number; application_id: number; application_name: string; reason: string | null; status: string; decision_note: string | null; created_at: string; decided_at: string | null;
   stage: number; stages_total: number; expires_at: string | null };
+type CatalogStatus = "all" | "available" | "pending";
 const TONE: Record<string, "neutral" | "good" | "bad" | "info"> = { pending: "info", approved: "good", denied: "bad", canceled: "neutral", expired: "neutral" };
 
 /** Okta-style "add apps": things I could ask for, and where my requests stand. */
@@ -21,7 +23,19 @@ export default function RequestAccess() {
   const [reason, setReason] = useState("");
   const [days, setDays] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<CatalogStatus>("all");
   const started = useRef(false);
+  const term = query.trim().toLowerCase();
+  const visible = items?.filter((app) =>
+    (status === "all" || app.pending === (status === "pending")) &&
+    (!term || app.name.toLowerCase().includes(term) || app.description?.toLowerCase().includes(term))
+  ) ?? [];
+
+  function clearFilters() {
+    setQuery("");
+    setStatus("all");
+  }
 
   const load = useCallback(async () => {
     try {
@@ -48,6 +62,7 @@ export default function RequestAccess() {
   // A denied or canceled request can be sent again with the same reason, if the app can still be requested.
   function again(r: Req) {
     setMsg(null);
+    if (!visible.some((app) => app.id === r.application_id)) clearFilters();
     setOpen(r.application_id);
     setReason(r.reason ?? "");
     requestAnimationFrame(() => document.getElementById(`why-${r.application_id}`)?.scrollIntoView({ block: "center" }));
@@ -58,9 +73,33 @@ export default function RequestAccess() {
     <div className="max-w-4xl">
       <PageHeader title="Request access" />
       {msg && <Alert variant={msg.ok ? "default" : "destructive"} className="mb-4" role="status"><AlertDescription>{msg.text}</AlertDescription></Alert>}
+      {!items && !msg && <p role="status" className="mb-6 text-sm text-muted-foreground">Loading apps…</p>}
+      {items && items.length > 0 && (
+        <div className="mb-4 space-y-2">
+          <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,auto)_auto]">
+            <label className="space-y-1 text-sm font-medium">
+              <span>Search apps</span>
+              <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name or description" />
+            </label>
+            <label className="space-y-1 text-sm font-medium">
+              <span>Request status</span>
+              <select className={fieldClass} value={status} onChange={(e) => setStatus(e.target.value as CatalogStatus)}>
+                <option value="all">All apps</option>
+                <option value="available">Available to request</option>
+                <option value="pending">Pending request</option>
+              </select>
+            </label>
+            <Button type="button" variant="outline" size="sm" disabled={!query && status === "all"} onClick={clearFilters}>Clear filters</Button>
+          </div>
+          <p role="status" className="text-sm text-muted-foreground">
+            {visible.length} of {items.length} {items.length === 1 ? "app" : "apps"}
+          </p>
+          {visible.length === 0 && <p className="text-sm text-muted-foreground">No apps match these filters. Try a different search or clear the filters.</p>}
+        </div>
+      )}
       {items && items.length === 0 && <p className="mb-6 text-sm text-muted-foreground" data-testid="no-catalog">There is nothing to request right now.</p>}
       <ul className="mb-8 grid gap-3 sm:grid-cols-2" data-testid="catalog">
-        {items?.map((a) => (
+        {visible.map((a) => (
           <li key={a.id} className="rounded-xl border bg-card p-4 shadow-sm" data-testid={`catalog-${a.id}`}>
             <div className="flex items-center gap-3">
               <AppIcon path={`/me/access/catalog/${a.id}/icon`} name={a.name} hasIcon={a.has_icon} size={40} />
