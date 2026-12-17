@@ -9,8 +9,7 @@ def test_activation_is_queued_in_a_big_directory_and_the_worker_finishes_it(db, 
     monkeypatch.setattr(settings, "GROUP_RULES_SYNC_MAX_USERS", 3)
     monkeypatch.setattr(settings, "GROUP_RULES_BATCH_SIZE", 2)
     gid = new_group(admin)
-    for i in range(6):
-        dept(db, f"s{i}@example.com", "Sales")
+    matching_ids = {dept(db, f"s{i}@example.com", "Sales").id for i in range(6)}
     dept(db, "e@example.com", "Engineering")
     r = admin.post("/admin/group-rules", {"name": "Big", "match": "all", "group_ids": [gid],
                                           "conditions": [{"attribute": "department", "operator": "equals", "value": "Sales"}]})
@@ -26,6 +25,22 @@ def test_activation_is_queued_in_a_big_directory_and_the_worker_finishes_it(db, 
     assert batches >= 4 and len(members(admin, gid)) == 6
     assert admin.get("/admin/groups").json()["Resources"][0]["member_count"] == 6
     assert svc.sync_pending_all() == 0
+
+    activation = admin.get(f"/admin/audit?action=GROUP_RULE_ACTIVATED&target_type=group_rule&target_id={rid}")
+    assert activation.status_code == 200
+    event, = activation.json()["Resources"]
+    assert (event["actor_type"], event["actor_id"]) == ("user", str(admin.user.id))
+    assert (event["target_type"], event["target_id"]) == ("group_rule", str(rid))
+
+    additions = admin.get(f"/admin/audit?action=GROUP_MEMBER_ADDED&target_type=group&target_id={gid}")
+    assert additions.status_code == 200
+    events = additions.json()["Resources"]
+    assert len(events) == len(matching_ids) == 6
+    assert {event["metadata"]["user_id"] for event in events} == matching_ids
+    for event in events:
+        assert event["metadata"]["via_rule"] == rid
+        assert (event["target_type"], event["target_id"]) == ("group", str(gid))
+        assert (event["actor_type"], event["actor_id"]) == (None, None)
 
 
 def test_small_directories_stay_synchronous(db, admin):
