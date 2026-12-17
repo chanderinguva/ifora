@@ -490,9 +490,12 @@ def test_deactivation_revokes_sessions_and_blocks_login_and_delete_is_soft(scim,
     assert still.status_code == 200 and still.json()["active"] is False  # not hard deleted
     assert scim.patch(f"/Users/{uid}", [{"op": "replace", "path": "active", "value": True}]).json()["active"] is True
     assert Api().login("alive@example.com").status_code == 200
-    actions = [e.action for e in db.query(AuditEvent).order_by(AuditEvent.id) if e.action.startswith("SCIM_USER")]
-    assert actions == ["SCIM_USER_DEACTIVATED", "SCIM_USER_ACTIVATED"]
-    assert member_user.id
+    events = [e for e in db.query(AuditEvent).order_by(AuditEvent.id) if e.action.startswith("SCIM_USER")]
+    assert [event.action for event in events] == ["SCIM_USER_DEACTIVATED", "SCIM_USER_ACTIVATED"]
+    token_id = str(db.query(ScimToken.id).one().id)
+    for event in events:
+        assert (event.actor_type, event.actor_id) == ("scim_token", token_id)
+        assert (event.target_type, event.target_id) == ("user", str(member_user.id))
 
 
 def test_deactivation_revokes_oidc_refresh_tokens(scim, db):
