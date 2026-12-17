@@ -120,9 +120,9 @@ function Tokens() {
   }
   return (
     <>
-      <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="mb-2 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">A token acts as you, with exactly the permissions of your administrator roles at the time of each call. Use it as <code>Authorization: Bearer …</code> on <code>/api/v1/admin/**</code>. Tokens expire (default {data?.default_days ?? 30} days, at most {data?.max_days ?? 90}) and cannot manage tokens.</p>
-        <Button onClick={() => { setCreating(true); setShown(null); setMsg(null); }} data-testid="token-new">Create token</Button>
+        <Button className="shrink-0 whitespace-nowrap" onClick={() => { setCreating(true); setShown(null); setMsg(null); }} data-testid="token-new">Create token</Button>
       </div>
       {msg && <Alert variant={msg.ok ? "default" : "destructive"} className="mb-4" role="status"><AlertDescription>{msg.text}</AlertDescription></Alert>}
       {shown && (
