@@ -150,7 +150,7 @@ export default function JobHistoryPage() {
                 <td className={td}>{j.recipe_name ?? j.recipe_id}</td>
                 <td className={td}>{j.mode === "dry_run" ? "Draft validation" : `Published v${j.version ?? "?"}`}</td><td className={td}>{j.trigger_type}</td>
                 <td className={td}><JobStatus job={j} /></td>
-                <td className={td}>{fmt(j.created_at)}</td>
+                <td className={td}>{j.started_at ? <time dateTime={j.started_at}>{fmt(j.started_at)}</time> : "Not started"}</td>
                 <td className={td + " space-x-3 text-right"}>
                   {j.mode === "live" && (j.status === "failed" || j.status === "cancelled") && (
                     <button className="underline underline-offset-4" onClick={() => { if (confirm("Run this job again? Steps that already took effect (HTTP calls, changes) will happen again.")) act(`/admin/recipes/jobs/${j.id}/rerun`, `Job #${j.id} queued again`); }}>Re-run</button>

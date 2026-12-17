@@ -113,6 +113,7 @@ export type Job = {
   cancel_requested?: boolean;
   rerun_of?: number | null;
   created_at: string;
+  started_at: string | null;
   finished_at: string | null;
   trigger?: unknown;
   steps?: JobStep[];

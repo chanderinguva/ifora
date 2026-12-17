@@ -11,8 +11,9 @@ vi.mock("@/lib/http", async (original) => ({ ...await original<typeof import("@/
 
 const path = "/admin/recipes/jobs";
 const detail = (id: number) => ({
-  id, mode: "live", status: "succeeded", recipe_name: "Fixture recipe", recipe_id: 4,
+  id, mode: "live", status: id === 12 ? "queued" : "succeeded", recipe_name: "Fixture recipe", recipe_id: 4,
   version: 1, trigger_type: "manual", created_at: "2026-05-10T13:00:00Z",
+  started_at: id === 12 ? null : "2026-05-10T13:15:00Z",
 });
 
 const detailCalls = () => api.http.mock.calls.filter(([url]) => /^\/admin\/recipes\/jobs\/[0-9]+$/.test(url));
@@ -45,6 +46,23 @@ it("loads a linked job outside the visible list and copies only the canonical sa
   expect(await screen.findByText("Job link copied.")).toBeInTheDocument();
   expect(clipboard).toHaveBeenCalledExactlyOnceWith(window.location.origin + path + "?job_id=23");
   expect(detailCalls()).toEqual([[path + "/23"]]);
+});
+
+it("shows actual start time for started jobs and no start time for queued jobs", async () => {
+  navigate("?job_id=11");
+  render(<JobHistoryPage />);
+  const started = (await screen.findByText("#11", { exact: true })).closest("tr")!;
+  const queued = screen.getByText("#12", { exact: true }).closest("tr")!;
+  expect(started.querySelector("time")).toHaveAttribute("dateTime", detail(11).started_at);
+  expect(within(queued).getByText("Not started")).toBeInTheDocument();
+  expect((await screen.findByTestId("job-view")).querySelector("time"))
+    .toHaveAttribute("dateTime", detail(11).started_at);
+
+  fireEvent.click(within(queued).getByRole("button", { name: "Details" }));
+  expect(await screen.findByRole("heading", { name: "Job #12 · Fixture recipe" })).toBeInTheDocument();
+  const queuedDetail = within(screen.getByTestId("job-view"));
+  expect(queuedDetail.getByText(/Not started/)).toBeInTheDocument();
+  expect(screen.getByTestId("job-view").querySelector("time")).toBeNull();
 });
 
 it("preserves sibling parameters and supports Back, Forward, reload and close without posting", async () => {
