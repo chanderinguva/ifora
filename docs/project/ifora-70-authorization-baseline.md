@@ -109,3 +109,18 @@ For admin routes, verify the assigned role, tenant boundary and parent/child ass
 | GET | `/api/v1/admin/access-requests/sod-rules` | `list_sod` | Admin RBAC |
 | POST | `/api/v1/admin/access-requests/sod-rules` | `add_sod` | Admin RBAC |
 | DELETE | `/api/v1/admin/access-requests/sod-rules/{rule_id}` | `delete_sod` | Admin RBAC |
+
+## Evidence snapshot (2026-12-17)
+
+The route declarations were reread at `15f07111c08dde4822d35a61fa51a8d4116a43d0`. The earlier role-contract run is recorded in [PR #178](https://github.com/chanderinguva/ifora/pull/178) and the personal-request follow-up in [PR #199](https://github.com/chanderinguva/ifora/pull/199). This snapshot did not rerun tests. These named cases are evidence for specific contracts, not for every method in their module.
+
+| Area | Existing cases in the linked suite above |
+| --- | --- |
+| Shared admin entry gate | [Role contract](../../backend/tests/test_ifora70_role_contract.py): `test_declared_admin_route_respects_role_area` |
+| Groups | `test_read_only_group_admin_can_read_but_not_change_existing_group` |
+| Applications | `test_my_apps_shows_only_entitled_active_visible`, `test_icon_is_served_only_to_entitled_users` |
+| SWA | `test_credentials_are_per_user`, `test_admin_can_list_and_reset_but_never_read` |
+| Provisioning | `test_provisioning_follows_the_applications_area_like_okta`, `test_members_cannot_reach_the_api` |
+| Access requests | `test_personal_list_shows_each_requester_their_own_request`, `test_cancel_own_only`, `test_role_scoping_app_admin_can_decide_group_admin_cannot` |
+
+Closure still requires mapping each applicable route to its exact object-level check and test evidence, and recording an owner and closure gate for any confirmed finding. Neither a missing test reference nor a role-contract pass establishes whether an object-level protection is present. Do not change intentional tenant-wide roles as part of evidence collection.
