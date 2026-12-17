@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Back up the IdentityForge/ifora PostgreSQL database (IFORA-21).
+# Back up the Ifora PostgreSQL database (IFORA-21).
 #
 #   scripts/backup.sh [--dir DIR]
 #

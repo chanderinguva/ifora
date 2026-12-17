@@ -1,4 +1,4 @@
-# IdentityForge Engineering Guidelines
+# Ifora Engineering Guidelines
 
 ## Mission
 Build a production-oriented, custom Identity and Access Management platform.
@@ -40,7 +40,7 @@ Build a production-oriented, custom Identity and Access Management platform.
 
 ## Repository Structure
 ```
-identityforge/
+ifora/
 ├── backend/
 │   ├── app/
 │   │   ├── auth/
