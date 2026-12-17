@@ -124,3 +124,41 @@ def test_export_neutralises_spreadsheet_formulas():
 def test_audit_endpoints_require_admin(member):
     for path in ("/admin/audit", "/admin/audit/actions", "/admin/audit/export"):
         assert member.get(path).status_code == 403
+
+
+def test_directory_import_report_projects_only_retained_summaries(db, admin, super_admin, member):
+    from tests.test_admin_roles import give
+
+    path = "/admin/audit/reports/directory-imports"
+    now = datetime.now(timezone.utc)
+    valid = {"rows": 3, "created": 1, "failed": 2, "invited": False, "import_id": "not-public",
+             "sha256": "not-public", "email": "not-public"}
+    old = AuditEvent(AuditAction.USERS_IMPORTED, metadata=valid)
+    old.timestamp = now - timedelta(days=8)
+    future = AuditEvent(AuditAction.USERS_IMPORTED, metadata=valid)
+    future.timestamp = now + timedelta(days=1)
+    current = [AuditEvent(AuditAction.USERS_IMPORTED, metadata=valid) for _ in range(25)]
+    malformed = AuditEvent(AuditAction.USERS_IMPORTED, metadata={**valid, "created": True})
+    legacy = AuditEvent(AuditAction.USERS_IMPORTED, metadata={"rows": 0, "created": 0, "failed": 0, "invited": True})
+    for event in [*current, malformed, legacy]:
+        event.timestamp = now
+    db.add_all([old, future, *current, malformed, legacy, AuditEvent(AuditAction.USER_CREATED, metadata=valid)])
+    db.commit()
+
+    assert member.get(path).status_code == 403
+    give(super_admin, admin, "help_desk_admin")
+    assert admin.get(path).status_code == 403
+    give(super_admin, admin, "report_admin")
+    response = admin.get(path)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    first = response.json()
+    assert first["total"] == 27 and len(first["items"]) == 25
+    assert [item["id"] for item in first["items"]] == [legacy.id, malformed.id, *[event.id for event in reversed(current[2:])]]
+    assert first["items"][0]["counts"] == {"processed": 0, "created": 0, "not_created": 0, "invitations_requested": True}
+    assert first["items"][1]["counts"] is None
+    assert first["items"][2]["counts"] == {"processed": 3, "created": 1, "not_created": 2, "invitations_requested": False}
+    assert all(set(item) == {"id", "timestamp", "counts"} for item in first["items"])
+    assert "not-public" not in response.text and "sha256" not in response.text
+    assert [item["id"] for item in admin.get(path + "?days=30&page=2").json()["items"]] == [current[1].id, current[0].id, old.id]
+    assert admin.get(path + "?days=8").status_code == 422
+    assert admin.get(path + "?page=0").status_code == 422
