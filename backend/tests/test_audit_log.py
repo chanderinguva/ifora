@@ -77,6 +77,42 @@ def test_csv_export_matches_filtered_system_log(db, admin):
     assert all(row["target_id"] == str(selected.id) for row in rows)
 
 
+def test_exact_utc_window_matches_system_log_and_csv(db, admin):
+    selected = make_user(db, "audit-window-selected@example.com")
+    other = make_user(db, "audit-window-other@example.com")
+    start = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    end = start + timedelta(minutes=1)
+    matches = []
+    for target_id, timestamp, in_window in (
+        (selected.id, start - timedelta(seconds=1), False),
+        (selected.id, start, True),
+        (other.id, start + timedelta(seconds=30), False),
+        (selected.id, end, True),
+        (selected.id, end + timedelta(seconds=1), False),
+    ):
+        event = AuditEvent(AuditAction.USER_STATUS_CHANGED, target_type="user", target_id=str(target_id))
+        event.timestamp = timestamp
+        db.add(event)
+        db.flush()
+        if in_window:
+            matches.append(str(event.id))
+    db.commit()
+
+    filters = {
+        "target_type": "user",
+        "target_id": selected.id,
+        "since": start.isoformat().replace("+00:00", "Z"),
+        "until": end.isoformat().replace("+00:00", "Z"),
+    }
+    listing = admin.get("/admin/audit", params=filters)
+    export = admin.get("/admin/audit/export", params=filters)
+    assert listing.status_code == export.status_code == 200
+    events = listing.json()
+    rows = list(csv.DictReader(io.StringIO(export.text)))
+    assert events["totalResults"] == 2
+    assert [str(event["id"]) for event in events["Resources"]] == [row["id"] for row in rows] == matches[::-1]
+
+
 def test_export_neutralises_spreadsheet_formulas():
     from backend.app.audit.routes import _csv_cell
 
