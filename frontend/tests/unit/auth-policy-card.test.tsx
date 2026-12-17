@@ -138,3 +138,56 @@ it("ignores a previous app's delayed initial GET", async () => {
   expect(summary().getByText(/No extra sign-in requirements/)).toBeVisible();
   expect(summary().queryByText("Within 42 minutes")).not.toBeInTheDocument();
 });
+
+it("does not show stale saved requirements when an overlapping save succeeds and removal fails", async () => {
+  const pendingSave = deferred<typeof saved>();
+  const pendingRemove = deferred<undefined>();
+  put = vi.fn().mockReturnValueOnce(pendingSave.promise).mockResolvedValueOnce({ ...saved, require_mfa: false, reauth_minutes: 15 });
+  del = () => pendingRemove.promise;
+  render(<AuthPolicyCard appId={7} />);
+  await summary().findByText("Within 42 minutes");
+  fireEvent.click(mfa());
+  fireEvent.click(save());
+  fireEvent.click(remove());
+  expect(summary().getByText("Saved requirements could not be confirmed.")).toBeVisible();
+  await act(async () => { pendingSave.resolve({ ...saved, require_mfa: false }); });
+  await act(async () => { pendingRemove.reject(new Error("Could not remove")); });
+  expect(summary().getByText("Saved requirements could not be confirmed.")).toBeVisible();
+  expect(summary().queryByText("Within 42 minutes")).not.toBeInTheDocument();
+  fireEvent.click(save());
+  expect(await summary().findByText("Within 15 minutes")).toBeVisible();
+});
+
+it("does not show stale saved requirements when an overlapping removal succeeds and save fails", async () => {
+  const pendingRemove = deferred<undefined>();
+  const pendingSave = deferred<typeof saved>();
+  del = () => pendingRemove.promise;
+  put = () => pendingSave.promise;
+  render(<AuthPolicyCard appId={7} />);
+  await summary().findByText("Within 42 minutes");
+  fireEvent.click(remove());
+  fireEvent.click(mfa());
+  fireEvent.click(save());
+  await act(async () => { pendingSave.reject(new Error("Could not save")); });
+  await act(async () => { pendingRemove.resolve(undefined); });
+  expect(summary().getByText("Saved requirements could not be confirmed.")).toBeVisible();
+  expect(summary().queryByText("Within 42 minutes")).not.toBeInTheDocument();
+});
+
+it("cannot reconfirm the summary with a refetch from an overlapping removal", async () => {
+  const pendingSave = deferred<typeof saved>();
+  const pendingRemove = deferred<undefined>();
+  get = vi.fn().mockResolvedValueOnce(saved).mockResolvedValueOnce(empty);
+  put = () => pendingSave.promise;
+  del = () => pendingRemove.promise;
+  render(<AuthPolicyCard appId={7} />);
+  await summary().findByText("Within 42 minutes");
+  fireEvent.click(mfa());
+  fireEvent.click(save());
+  fireEvent.click(remove());
+  await act(async () => { pendingRemove.resolve(undefined); });
+  expect(get).toHaveBeenCalledTimes(2);
+  await act(async () => { pendingSave.resolve(saved); });
+  expect(summary().getByText("Saved requirements could not be confirmed.")).toBeVisible();
+  expect(summary().queryByText(/No extra sign-in requirements/)).not.toBeInTheDocument();
+});

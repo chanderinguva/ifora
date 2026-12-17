@@ -23,19 +23,37 @@ function AppPolicyCard({ appId }: { appId: number }) {
   const [p, setP] = useState<Policy | null>(null);
   const [saved, setSaved] = useState<Policy | "loading" | "unknown">("loading");
   // Only the newest policy request can confirm the saved state.
-  const requests = useRef({ policy: 0, mutation: 0, zones: 0 }).current;
+  const requests = useRef({
+    policy: 0, mutation: 0, zones: 0, confirmation: 0,
+    active: new Set<{ overlapped: boolean }>(),
+  }).current;
+  const beginMutation = () => {
+    const operation = { overlapped: requests.active.size > 0 };
+    if (operation.overlapped) {
+      // Request order is not commit order. Neither response can establish
+      // what was saved once these writes have raced.
+      for (const active of requests.active) active.overlapped = true;
+      requests.confirmation++;
+      setSaved("unknown");
+    }
+    requests.active.add(operation);
+    return operation;
+  };
   const [zones, setZones] = useState<Zone[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const { dirty, markClean } = useDirty(p && { require_mfa: p.require_mfa, reauth_minutes: p.reauth_minutes || null, allowed: [...p.allowed_zone_ids].sort(), blocked: [...p.blocked_zone_ids].sort() }, p !== null);
-  const load = useCallback(() => {
+  const load = useCallback((confirmSaved = true) => {
     const request = ++requests.policy;
     const namesRequest = ++requests.zones;
+    const confirmation = requests.confirmation;
     http<Policy>(`/admin/applications/${appId}/policy`).then((x) => {
       if (request !== requests.policy) return;
-      setP(x); setSaved(x); markClean();
+      setP(x); markClean();
+      if (confirmSaved && confirmation === requests.confirmation) setSaved(x);
     }).catch((e) => {
       if (request !== requests.policy) return;
-      setSaved("unknown"); setMsg({ ok: false, text: e.message });
+      if (confirmSaved && confirmation === requests.confirmation) setSaved("unknown");
+      setMsg({ ok: false, text: e.message });
     });
     http<{ items: Zone[] }>("/admin/network-zones").then((r) => {
       if (namesRequest === requests.zones) setZones(r.items);
@@ -54,24 +72,33 @@ function AppPolicyCard({ appId }: { appId: number }) {
   async function save() {
     if (!p) return;
     const request = ++requests.mutation;
+    const operation = beginMutation();
     setMsg(null);
     try {
       const r = await http<Policy>(`/admin/applications/${appId}/policy`, { method: "PUT", body: { require_mfa: p.require_mfa, reauth_minutes: p.reauth_minutes || null, allowed_zone_ids: p.allowed_zone_ids, blocked_zone_ids: p.blocked_zone_ids } });
       if (request !== requests.mutation) return;
       requests.policy++;
-      setP(r); setSaved(r); markClean(); setMsg({ ok: true, text: "Policy saved" });
-    } catch (e) { if (request === requests.mutation) setMsg({ ok: false, text: e instanceof Error ? e.message : "Failed" }); }
+      setP(r); markClean(); setMsg({ ok: true, text: "Policy saved" });
+      if (!operation.overlapped) setSaved(r);
+    } catch (e) {
+      if (request === requests.mutation) setMsg({ ok: false, text: e instanceof Error ? e.message : "Failed" });
+    } finally {
+      requests.active.delete(operation);
+    }
   }
   async function remove() {
     const request = ++requests.mutation;
+    const operation = beginMutation();
     try {
       await http(`/admin/applications/${appId}/policy`, { method: "DELETE" });
       if (request !== requests.mutation) return;
       setMsg({ ok: true, text: "Policy removed" });
-      setSaved("loading");
-      load();
+      if (!operation.overlapped) setSaved("loading");
+      load(!operation.overlapped);
     } catch (e) {
       if (request === requests.mutation) setMsg({ ok: false, text: e instanceof Error ? e.message : "Failed" });
+    } finally {
+      requests.active.delete(operation);
     }
   }
 
