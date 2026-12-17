@@ -134,7 +134,7 @@ def test_set_attribute_rejects_self_editable_and_reserved(admin):
 
 
 def test_deactivate_activate_and_admins_are_untouchable(db, admin):
-    make_recipe(admin, definition("user.created", [step("s1", "deactivate_user")]), "deact")
+    deactivate_id = make_recipe(admin, definition("user.created", [step("s1", "deactivate_user")]), "deact")
     u = new_user(admin)
     run_worker()
     db.expire_all()
@@ -145,6 +145,9 @@ def test_deactivate_activate_and_admins_are_untouchable(db, admin):
     run_worker()
     db.expire_all()
     assert db.get(User, u["id"]).status == "active"
+    # Activating an already-active account again is not a transition.
+    assert admin.post(f"/admin/recipes/{act_id}/run", {"payload": {"uid": u["id"]}}).status_code == 202
+    run_worker()
     # administrators cannot be deactivated by a recipe, by anyone
     make_recipe(admin, definition("manual", [step("s1", "deactivate_user", {"user": "{{trigger.payload.uid}}"})]), "kill")
     kid = db.query(Recipe).filter(Recipe.name == "kill").one().id
@@ -153,6 +156,18 @@ def test_deactivate_activate_and_admins_are_untouchable(db, admin):
     db.expire_all()
     assert db.get(User, admin.user.id).status == "active"
     assert jobs(db, kid)[0].status == "failed" and "administrator" in jobs(db, kid)[0].error
+    events = (db.query(AuditEvent).filter(AuditEvent.actor_type == "recipe",
+              AuditEvent.action.in_(["USER_DEACTIVATED", "USER_ACTIVATED"])).order_by(AuditEvent.id).all())
+    assert [(event.action, event.event_metadata["from"], event.event_metadata["to"]) for event in events] == [
+        ("USER_DEACTIVATED", "active", "deprovisioned"), ("USER_ACTIVATED", "deprovisioned", "active"),
+    ]
+    for event, recipe_id in zip(events, (deactivate_id, act_id)):
+        assert (event.target_type, event.target_id) == ("user", str(u["id"]))
+        assert event.actor_id == f"recipe:{recipe_id}"
+        meta = event.event_metadata
+        assert (meta["source"], meta["via_recipe"], meta["step"]) == ("recipe", recipe_id, "s1")
+        assert meta["changed"] == {"status": meta["to"]}
+        assert meta["job_id"] == jobs(db, recipe_id)[0].id
 
 
 def test_group_triggers_with_group_filter(db, admin):

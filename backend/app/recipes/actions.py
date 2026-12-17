@@ -175,9 +175,10 @@ def _set_status(rc: RunCtx, cfg: dict, status: str):
         raise StepError("recipes cannot change administrator accounts")
     changed = user.status != status
     if changed and not rc.dry:
-        lifecycle.set_status(rc.db, user, status, None, None, audit=False, source=("recipe", rc.recipe_id))
+        transition = lifecycle.set_status(rc.db, user, status, None, None, audit=False, source=("recipe", rc.recipe_id))
         audit_as_recipe(rc, AuditAction.USER_DEACTIVATED if status == "deprovisioned" else AuditAction.USER_ACTIVATED,
-                        user.id, "user", {"changed": {"status": status}})
+                        user.id, "user", {"changed": {"status": status}, "from": transition["old"],
+                                          "to": transition["new"], "source": "recipe"})
     return {"user_id": user.id}, {"user_id": user.id, "changed": changed}
 
 
