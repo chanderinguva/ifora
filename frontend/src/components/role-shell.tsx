@@ -41,7 +41,7 @@ export const ADMIN_NAV: NavGroup[] = [
       { href: "/admin/network-zones", area: "security", label: "Network zones", icon: Globe },
     ],
   },
-  { label: "Reports", items: [{ href: "/admin/audit", area: "reports", label: "System log", icon: ScrollText }] },
+  { label: "Reports", items: [{ href: "/admin/audit", area: "reports", label: "System log", icon: ScrollText }, { href: "/admin/reports/directory-imports", area: "reports", label: "Directory imports", icon: ScrollText }] },
   { label: "Customization", items: [{ href: "/admin/branding", label: "Branding", icon: Palette, area: "branding" }, { href: "/admin/email-templates", label: "Email templates", icon: Mail, area: "branding" }] },
   { label: "Developers", items: [{ href: "/admin/developers", label: "API & SDKs", icon: Code2 }] },
   { label: "Account", items: [{ href: "/settings", label: "Account settings", icon: Settings }] },
