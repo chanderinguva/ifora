@@ -114,6 +114,9 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
               {!result.dry_run && ` (${result.outcome})`}
             </p>
             {result.dry_run && <p className="text-sm text-muted-foreground">No users have been created yet.</p>}
+            {result.dry_run && failed.length > 0 && (
+              <p className="text-sm text-muted-foreground">To include the rows listed below, fix them in the original CSV, choose the updated file, then select <b>Check file</b> again.</p>
+            )}
             {!result.dry_run && result.created > 0 && failed.length > 0 && (
               <p className="text-sm text-muted-foreground">To retry, put only the rows listed below in a new CSV, fix their problems, then select <b>Check file</b>.</p>
             )}
