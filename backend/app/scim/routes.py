@@ -393,13 +393,15 @@ def apply_user_update(ctx: Ctx, user: User, data: dict) -> None:
         _set_external_id(db, "user", user.id, data["external_id"])
         changed.append("externalId")
     action = AuditAction.SCIM_USER_UPDATED
+    transition = None
     if data["active"] is True and user.status != "active":
-        lifecycle.set_status(db, user, "active", ctx.request, None, audit=False)
+        transition = lifecycle.set_status(db, user, "active", ctx.request, None, audit=False)
         changed.append("active")
         action = AuditAction.SCIM_USER_ACTIVATED
         retention.clear_deactivation(db, user)
     elif data["active"] is False and user.status != "deprovisioned":
-        lifecycle.set_status(db, user, "deprovisioned", ctx.request, None, audit=False, source=("scim_token", ctx.token.id))
+        transition = lifecycle.set_status(db, user, "deprovisioned", ctx.request, None, audit=False,
+                                          source=("scim_token", ctx.token.id))
         changed.append("active")
         action = AuditAction.SCIM_USER_DEACTIVATED
         _deactivate_side_effects(db, user)
@@ -410,7 +412,10 @@ def apply_user_update(ctx: Ctx, user: User, data: dict) -> None:
         db.flush()
         if user.status == "deprovisioned" and action == AuditAction.SCIM_USER_DEACTIVATED:
             retention.mark_deactivated(db, user, ctx.token)
-        audit(db, action, ctx.request, ctx.token, user.id, "user", {"changed": changed, **({"username_change_ignored": True} if kept_username else {})})
+        metadata = {"changed": changed, **({"username_change_ignored": True} if kept_username else {})}
+        if transition is not None:
+            metadata.update({"from": transition["old"], "to": transition["new"], "source": "scim"})
+        audit(db, action, ctx.request, ctx.token, user.id, "user", metadata)
     _commit(db)
     db.refresh(user)
 
@@ -455,14 +460,16 @@ def delete_user(uid: str, request: Request, ctx: Ctx = Depends(get_ctx)):
     cur_ext = _ext_ids(db, "user", [user.id]).get(user.id)
     check_if_match(request, mapping.user_meta(user, cur_ext)["version"])
     if user.status != "deprovisioned":
-        lifecycle.set_status(db, user, "deprovisioned", request, None, audit=False, source=("scim_token", ctx.token.id))
+        transition = lifecycle.set_status(db, user, "deprovisioned", request, None, audit=False,
+                                          source=("scim_token", ctx.token.id))
         user.updated_at = datetime.now(timezone.utc)
         _deactivate_side_effects(db, user)
         db.flush()
         group_rules.evaluate_user(db, user, request, None)
         db.flush()
         retention.mark_deactivated(db, user, ctx.token)
-        audit(db, AuditAction.SCIM_USER_DEACTIVATED, request, ctx.token, user.id, "user", {"via": "delete"})
+        audit(db, AuditAction.SCIM_USER_DEACTIVATED, request, ctx.token, user.id, "user",
+              {"via": "delete", "from": transition["old"], "to": transition["new"], "source": "scim"})
         _commit(db)
     return Response(status_code=204)
 

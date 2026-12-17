@@ -374,15 +374,23 @@ def test_okta_deactivate_and_reactivate_path_shapes(scim, db):
     assert stored(db, u["id"]).status == "deprovisioned"
     assert scim.patch(f"/Users/{u['id']}", [{"op": "replace", "value": {"active": True}}]).json()["active"] is True
     assert stored(db, u["id"]).status == "active"
+    events = db.query(AuditEvent).filter(AuditEvent.action.in_(["SCIM_USER_DEACTIVATED", "SCIM_USER_ACTIVATED"])).order_by(AuditEvent.id).all()
+    assert [(event.action, event.event_metadata) for event in events] == [
+        ("SCIM_USER_DEACTIVATED", {"changed": ["active"], "from": "active", "to": "deprovisioned", "source": "scim"}),
+        ("SCIM_USER_ACTIVATED", {"changed": ["active"], "from": "deprovisioned", "to": "active", "source": "scim"}),
+    ]
 
 
-def test_entra_string_booleans_and_capitalised_ops(scim):
+def test_entra_string_booleans_and_capitalised_ops(scim, db):
     u = mk(scim, "entra")
     r = scim.patch(f"/Users/{u['id']}", [{"op": "Replace", "path": "active", "value": "False"}])
     assert r.status_code == 200 and r.json()["active"] is False
     r = scim.patch(f"/Users/{u['id']}", [{"op": "Replace", "path": "active", "value": "True"}])
     assert r.json()["active"] is True
     assert scim.patch(f"/Users/{u['id']}", [{"op": "Replace", "path": "active", "value": "banana"}]).status_code == 400
+    assert stored(db, u["id"]).status == "active"
+    actions = [e.action for e in db.query(AuditEvent).order_by(AuditEvent.id) if e.action.startswith("SCIM_USER")]
+    assert actions == ["SCIM_USER_CREATED", "SCIM_USER_DEACTIVATED", "SCIM_USER_ACTIVATED"]
 
 
 def test_entra_attribute_paths(scim):
@@ -492,6 +500,7 @@ def test_deactivation_revokes_sessions_and_blocks_login_and_delete_is_soft(scim,
     assert Api().login("alive@example.com").status_code == 200
     events = [e for e in db.query(AuditEvent).order_by(AuditEvent.id) if e.action.startswith("SCIM_USER")]
     assert [event.action for event in events] == ["SCIM_USER_DEACTIVATED", "SCIM_USER_ACTIVATED"]
+    assert events[0].event_metadata == {"via": "delete", "from": "active", "to": "deprovisioned", "source": "scim"}
     token_id = str(db.query(ScimToken.id).one().id)
     for event in events:
         assert (event.actor_type, event.actor_id) == ("scim_token", token_id)
@@ -734,6 +743,7 @@ def test_audit_trail_has_token_actor_and_no_secrets(scim, db):
     scim.patch(f"/Users/{u['id']}", [{"op": "replace", "path": "title", "value": "T"}])
     events = db.query(AuditEvent).filter(AuditEvent.action.like("SCIM_USER%")).order_by(AuditEvent.id).all()
     assert [e.action for e in events] == ["SCIM_USER_CREATED", "SCIM_USER_UPDATED"]
+    assert not ({"from", "to", "source"} & events[-1].event_metadata.keys())
     assert all(e.actor_type == "scim_token" and e.actor_id for e in events)
     dump = json.dumps([e.to_dict() for e in events])
     assert token not in dump and "Sup3rSecret" not in dump
