@@ -81,6 +81,13 @@ API: `GET /admin/connectors` (catalog), connection create/update under `/admin/c
 
 Admin collections (users, groups, applications, roles, administrators, access requests, API tokens, recipes and so on) share one list format: `GET /api/v1/admin/<collection>?startIndex=1&count=25&sortBy=<field>&sortOrder=ascending&filter=<SCIM filter>`. `count` defaults to 25 and is capped at 100 (`count=0` returns totals only). Reference docs for every endpoint are at `/docs`. Scripts can authenticate with an admin API token.
 
+### User CSV import
+
+In **Admin > Users > Import CSV**, check the preview before applying. Import only creates users: it never updates, suspends or deactivates existing users. The `status` column is ignored. Limits are 500 nonblank data rows and 2,000,000 characters in the CSV text.
+
+- `POST /api/v1/admin/users/import` defaults to `dry_run: true`: it reports row eligibility without creating accounts or sending invitations. Use the returned `plan_id` with the same CSV and options to apply the checked preview. If eligibility has changed, the API returns `409` before creating accounts. Older API clients may omit `plan_id`, which skips this stale-preview check.
+- Apply is not atomic: successful rows are committed individually. An invalid row doesn't roll back other rows, and an unexpected failure can leave earlier rows committed even if the request returns an error. Reconcile against the directory before retrying; upload only the remaining rows and check the new preview.
+
 ## Quick Start
 
 ### Prerequisites
