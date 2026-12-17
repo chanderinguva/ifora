@@ -40,6 +40,7 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
   const [cols, setCols] = useState<Columns | null>(null);
   const [text, setText] = useState("");
   const [fileName, setFileName] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const fileSelection = useRef(0);
   const [reading, setReading] = useState(false);
   const [invite, setInvite] = useState(false);
@@ -69,12 +70,21 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
   }
   async function send(dry: boolean) {
     if (!dry && (!result?.dry_run || !result.plan_id)) return;
+    const selection = fileSelection.current;
     setBusy(true); setError("");
     if (dry) setResult(null);
     try {
       const body = { csv: text, dry_run: dry, send_invite: invite, ...(!dry && { plan_id: result?.plan_id }) };
       const r = await http<Result>("/admin/users/import", { method: "POST", body });
-      setResult(r);
+      if (selection === fileSelection.current) {
+        setResult(r);
+        if (!dry && !r.dry_run && r.total > 0 && r.created === r.total && r.invalid === 0) {
+          fileSelection.current++;
+          setText("");
+          // Keep fileName for the receipt, but reset the picker for the next import.
+          if (fileInput.current) fileInput.current.value = "";
+        }
+      }
       if (!dry) onImported();
     } catch (e) {
       if (!dry && e instanceof ApiError && e.status === 409) setResult(null);
@@ -91,7 +101,7 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
           Up to {cols?.max_rows ?? 500} rows. <button type="button" className="underline underline-offset-4" onClick={template} data-testid="download-template">Download the template</button>.
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <input type="file" accept=".csv,text/csv" aria-label="CSV file" data-testid="csv-file" disabled={busy} onChange={(e) => pick(e.currentTarget)} />
+          <input ref={fileInput} type="file" accept=".csv,text/csv" aria-label="CSV file" data-testid="csv-file" disabled={busy} onChange={(e) => pick(e.currentTarget)} />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={invite} disabled={!cols?.email_configured || busy} onChange={(e) => { setInvite(e.target.checked); setResult(null); setError(""); }} />
             Email each new user an invitation {!cols?.email_configured && "(email is not configured)"}

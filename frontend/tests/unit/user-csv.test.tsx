@@ -137,8 +137,39 @@ it.each([1, 0])("reports the actual created count after import: %i", async (crea
   expect(screen.getByTestId("csv-result")).toHaveTextContent("1 with problems");
   const result = screen.getByTestId("csv-result");
   expect(result).toHaveTextContent("(staged)");
+  expect(screen.getByTestId("csv-check")).toBeEnabled();
   expect(result).not.toHaveTextContent("fix them in the original CSV");
   if (created > 0) expect(result).toHaveTextContent("To retry, put only the rows listed below in a new CSV, fix their problems, then select Check file.");
   else expect(result).not.toHaveTextContent("To retry, put only");
   expect(screen.queryByText("No users have been created yet.")).not.toBeInTheDocument();
+});
+
+it("clears the file selection on full success but keeps the import receipt", async () => {
+  const onImported = vi.fn();
+  render(<ImportPanel onClose={vi.fn()} onImported={onImported} onError={vi.fn()} />);
+  const picker = screen.getByLabelText("CSV file") as HTMLInputElement;
+  const value = vi.spyOn(picker, "value", "set");
+  selectFile("people.csv", Promise.resolve("csv contents"));
+  await act(async () => {});
+  fireEvent.click(screen.getByTestId("csv-check"));
+  await screen.findByTestId("csv-result");
+  api.http.mockResolvedValueOnce({
+    dry_run: false, total: 1, valid: 1, invalid: 0, created: 1, outcome: "staged", results: [],
+  });
+  value.mockClear();
+  fireEvent.click(screen.getByTestId("csv-import"));
+  const receipt = await screen.findByText("1 created");
+  expect(receipt.closest('[data-testid="csv-result"]')).toHaveTextContent("people.csv");
+  expect(value).toHaveBeenCalledWith("");
+  expect(picker.value).toBe("");
+  expect(onImported).toHaveBeenCalledOnce();
+  expect(screen.getByTestId("csv-check")).toBeDisabled();
+  expect(screen.getByTestId("csv-import")).toBeDisabled();
+  expect(api.http.mock.calls.filter(([, request]) => request?.body?.dry_run === false)).toHaveLength(1);
+
+  selectFile("people.csv", Promise.resolve("new csv contents"));
+  await act(async () => {});
+  expect(screen.queryByTestId("csv-result")).not.toBeInTheDocument();
+  expect(screen.getByTestId("csv-check")).toBeEnabled();
+  expect(screen.getByTestId("csv-import")).toBeDisabled();
 });
