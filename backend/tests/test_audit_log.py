@@ -160,5 +160,11 @@ def test_directory_import_report_projects_only_retained_summaries(db, admin, sup
     assert all(set(item) == {"id", "timestamp", "counts"} for item in first["items"])
     assert "not-public" not in response.text and "sha256" not in response.text
     assert [item["id"] for item in admin.get(path + "?days=30&page=2").json()["items"]] == [current[1].id, current[0].id, old.id]
+    db.add(AuditEvent(AuditAction.USERS_IMPORTED, metadata=valid))
+    db.commit()
+    anchored = admin.get(path, params={"page": 2, "as_of": first["as_of"]}).json()
+    assert anchored["total"] == 27
+    assert [item["id"] for item in anchored["items"]] == [current[1].id, current[0].id]
+    assert admin.get(path, params={"as_of": "2020-01-01T00:00:00Z"}).status_code == 422
     assert admin.get(path + "?days=8").status_code == 422
     assert admin.get(path + "?page=0").status_code == 422
