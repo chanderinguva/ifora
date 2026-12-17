@@ -82,7 +82,17 @@ def test_import_creates_staged_users_with_attributes_and_groups(admin, db, monke
     grace = db.query(User).filter(User.username == "grace.h").one()
     assert grace.get_profile_attributes()["user_type"] == "Intern" and grace.is_admin is False
     assert Api().login("ada.lovelace@corp.example.com", "anything").status_code in (401, 403)     # no usable password
-    assert db.query(AuditEvent).filter(AuditEvent.action == "USERS_IMPORTED").count() == 1
+    summary = db.query(AuditEvent).filter_by(action="USERS_IMPORTED").one()
+    assert summary.actor_id == str(admin.user.id)
+    assert (summary.target_type, summary.target_id) == ("user", None)
+    counts = {key: summary.event_metadata[key] for key in ("rows", "created", "failed", "invited")}
+    assert counts == {"rows": 2, "created": 2, "failed": 0, "invited": False}
+
+    targets = {str(ada.id), str(grace.id)}
+    creations = db.query(AuditEvent).filter_by(action="USER_CREATED", target_type="user").filter(AuditEvent.target_id.in_(targets)).all()
+    assert len(creations) == 2
+    assert {event.target_id for event in creations} == targets
+    assert all(event.actor_id == str(admin.user.id) for event in creations)
 
 
 def test_a_bad_row_does_not_stop_the_good_ones_and_is_reported_by_line(admin, db, monkeypatch):
