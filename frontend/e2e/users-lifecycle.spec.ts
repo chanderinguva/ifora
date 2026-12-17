@@ -3,17 +3,17 @@ import { loginAsAdmin } from "./helpers";
 
 test.use({ viewport: { width: 1400, height: 1500 } });
 
-test("the users page shows the status lifecycle; a status filters the list; it collapses", async ({ page }) => {
+test("the users page shows the status lifecycle; a status filters the list; it collapses", async ({ page }, testInfo) => {
   await loginAsAdmin(page);
   await page.goto("/admin/users");
   await expect(page.getByTestId("lifecycle-chart")).toBeVisible();
   for (const s of ["staged", "provisioned", "active", "suspended", "password_expired", "recovery", "locked_out", "deprovisioned"]) {
     await expect(page.getByTestId(`lc-${s}`)).toBeVisible();
   }
-  await page.getByTestId("lifecycle-chart").screenshot({ path: "/private/tmp/claude-501/-Users-chanderinguva-Development-identityforge/60f081b3-7326-44ec-b03f-28fb73637f2d/scratchpad/lifecycle-light.png" });
+  await page.getByTestId("lifecycle-chart").screenshot({ path: testInfo.outputPath("lifecycle-light.png") });
   await page.evaluate(() => document.documentElement.classList.add("dark"));
   await page.waitForTimeout(500);
-  await page.getByTestId("lifecycle-chart").screenshot({ path: "/private/tmp/claude-501/-Users-chanderinguva-Development-identityforge/60f081b3-7326-44ec-b03f-28fb73637f2d/scratchpad/lifecycle-dark.png" });
+  await page.getByTestId("lifecycle-chart").screenshot({ path: testInfo.outputPath("lifecycle-dark.png") });
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
 
   // clicking a status filters the list below; clicking it again clears the filter
