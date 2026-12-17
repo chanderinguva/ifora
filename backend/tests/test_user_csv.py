@@ -2,11 +2,15 @@
 
 import csv
 import io
+from uuid import UUID
+
+import pytest
 
 from backend.app.audit.model import AuditEvent
 from backend.app.config import settings
 from backend.app.groups.model import Group
 from backend.app.users.model import User
+from backend.app.users import csv_routes
 from tests.conftest import Api, make_user
 
 
@@ -93,6 +97,12 @@ def test_import_creates_staged_users_with_attributes_and_groups(admin, db, monke
     assert len(creations) == 2
     assert {event.target_id for event in creations} == targets
     assert all(event.actor_id == str(admin.user.id) for event in creations)
+    assert UUID(summary.event_metadata["import_id"]).version == 4
+    assert summary.event_metadata["source"] == "csv_import"
+    assert all(event.event_metadata["source"] == "csv_import" for event in creations)
+    assert {event.event_metadata["import_id"] for event in creations} == {summary.event_metadata["import_id"]}
+    assert "import_id" not in r
+
 
 
 def test_a_bad_row_does_not_stop_the_good_ones_and_is_reported_by_line(admin, db, monkeypatch):
@@ -105,6 +115,10 @@ def test_a_bad_row_does_not_stop_the_good_ones_and_is_reported_by_line(admin, db
     by = {x["line"]: x for x in r["results"]}
     assert by[2]["created"] is True and by[2]["username"] == "good.one"
     assert by[3]["errors"] == ["User type must be one of: Employee, Contingent Worker, Intern, Service Account, Test Account, Shared Account, Agent Account"]
+    summary = db.query(AuditEvent).filter_by(action="USERS_IMPORTED").one()
+    creation = db.query(AuditEvent).filter_by(action="USER_CREATED").one()
+    assert creation.event_metadata["import_id"] == summary.event_metadata["import_id"]
+    assert summary.event_metadata["failed"] == 5
     assert "already in use" in by[4]["errors"][0] and "no group named" in by[5]["errors"][0] and "already in use" in by[6]["errors"][0] and by[7]["errors"]
 
 
@@ -222,3 +236,38 @@ def test_role_group_eligibility_change_stops_import_before_other_rows_apply(admi
     fresh = imp(admin, text).json()
     assert fresh["valid"] == 1 and fresh["invalid"] == 1
     assert fresh["results"][1]["errors"] == ["groups: only a super administrator may assign members to 'Later Protected'"]
+
+
+
+def test_csv_import_audit_id_is_per_apply_and_not_used_for_manual_or_preview(admin, db, monkeypatch):
+    monkeypatch.setattr(settings, "PRIMARY_EMAIL_DOMAIN", "corp.example.com")
+    text = HEAD + "Iris,Sample,,,Employee,,\r\n"
+    assert imp(admin, text).status_code == 200
+    assert db.query(AuditEvent).filter(AuditEvent.action.in_(["USER_CREATED", "USERS_IMPORTED"])).count() == 0
+    for _ in range(2):
+        assert imp(admin, text, dry_run=False, allow_repeat=True).json()["created"] == 1
+    summaries = db.query(AuditEvent).filter_by(action="USERS_IMPORTED").all()
+    creations = db.query(AuditEvent).filter_by(action="USER_CREATED").all()
+    assert len(summaries) == len(creations) == 2
+    assert len({row.event_metadata["sha256"] for row in summaries}) == 1
+    ids = {row.event_metadata["import_id"] for row in summaries}
+    assert len(ids) == 2 and {row.event_metadata["import_id"] for row in creations} == ids
+    manual = admin.post("/admin/users", {"first_name": "Manual", "last_name": "Only", "generate_password": True})
+    assert manual.status_code == 201
+    event = db.query(AuditEvent).filter_by(action="USER_CREATED", target_id=str(manual.json()["id"])).one()
+    assert "import_id" not in event.event_metadata and "source" not in event.event_metadata
+
+
+def test_csv_creation_keeps_import_id_if_summary_is_interrupted(admin, db, monkeypatch):
+    monkeypatch.setattr(settings, "PRIMARY_EMAIL_DOMAIN", "corp.example.com")
+
+    def stop_before_summary(*args, **kwargs):
+        raise RuntimeError("synthetic summary interruption")
+
+    monkeypatch.setattr(csv_routes, "record", stop_before_summary)
+    with pytest.raises(RuntimeError, match="synthetic summary interruption"):
+        imp(admin, HEAD + "Iris,Interrupted,,,Employee,,\r\n", dry_run=False)
+    creation = db.query(AuditEvent).filter_by(action="USER_CREATED").one()
+    assert creation.event_metadata["source"] == "csv_import"
+    assert UUID(creation.event_metadata["import_id"]).version == 4
+    assert db.query(AuditEvent).filter_by(action="USERS_IMPORTED").count() == 0
