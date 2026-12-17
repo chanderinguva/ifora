@@ -1,0 +1,32 @@
+kind	path	count	class	reason
+text	.env.example	2	configuration	Session-cookie and bootstrap-email defaults; preserve existing setups.
+text	.idea/modules.xml	2	developer-tooling	Two IntelliJ file references to the existing tracked module descriptor.
+text	README.md	1	operational-docs	Exact published Redis error counter used for alert/dashboard lookup.
+text	backend/app/auth/authn.py	2	oidc-contract	Single-factor and multi-factor authentication-context URNs.
+text	backend/app/config.py	2	configuration	Runtime fallback values for the session cookie and bootstrap email.
+text	backend/app/groups/rule_routes.py	1	portable-format	Group-rule bundle format identifier used by import and export.
+text	backend/app/metrics.py	20	metrics-contract	Ten existing Prometheus metric names, each declared and emitted.
+text	backend/app/oidc/token_routes.py	2	oidc-contract	The same two advertised authentication-context URNs.
+text	backend/app/recipes/actions.py	1	mail-compatibility	Existing outgoing job-header alias retained for mail rules.
+text	backend/app/recipes/portable.py	1	portable-format	Recipe bundle format identifier used by import and export.
+text	backend/app/recipes/routes.py	3	webhook-compatibility	Two supported inbound webhook header aliases and a comment.
+text	backend/app/saml/keys.py	1	certificate-compatibility	Generated signing certificate's common name; keep generation and certificate metadata stable.
+text	backend/app/scim/discovery.py	1	scim-contract	Published profile extension schema name in the discovery response.
+text	backend/app/scim/mapping.py	1	scim-contract	Profile extension protocol URI.
+text	backend/app/swa/vault.py	1	cryptographic-data	SWA vault key derivation label required to decrypt existing ciphertext.
+text	backend/tests/test_auth.py	4	cookie-fixture	Existing session-cookie assertions and reuse in the synthetic test client.
+text	backend/tests/test_group_rule_expressions.py	2	portable-format-fixture	Existing group-rule bundle format in the export assertion and import fixture.
+text	backend/tests/test_metrics.py	4	metrics-fixture	Existing metric names in output assertions.
+text	backend/tests/test_mfa.py	1	cookie-fixture	Existing session-cookie assertion after MFA.
+text	backend/tests/test_oidc_prompts_logout.py	4	oidc-fixture	Existing authentication-context URNs in requests, claims and discovery assertions.
+text	backend/tests/test_oidc_token.py	1	oidc-fixture	Existing authentication-context URN in the ID token assertion.
+text	backend/tests/test_passkeys.py	1	cookie-fixture	Existing session-cookie assertion after passkey sign-in.
+text	backend/tests/test_recipes_m6.py	1	portable-format-fixture	Existing recipe bundle format in export assertion.
+text	backend/tests/test_recipes_security.py	8	webhook-fixture	Existing webhook alias headers in four synthetic test calls.
+text	backend/tests/test_scim.py	1	scim-fixture	Existing profile extension protocol URI in SCIM fixtures.
+text	docs/project/naming-compatibility.md	1	historical-docs	Names the previous product brand to delimit upgrade exceptions.
+text	frontend/e2e/auth.spec.ts	2	cookie-fixture	Existing session cookie in browser-context and script visibility assertions.
+text	frontend/e2e/recipes-m6.spec.ts	1	portable-format-fixture	Existing recipe bundle format in browser export assertion.
+text	frontend/src/components/app-shell.tsx	1	browser-preference	Reads the previous sidebar preference key for upgrades.
+text	frontend/src/components/recipe-editor/builder.tsx	1	webhook-docs	Explains which older webhook headers existing senders can still use.
+path	.idea/identityforge.iml	1	developer-tooling	Existing IntelliJ module descriptor named by the tracked module configuration.

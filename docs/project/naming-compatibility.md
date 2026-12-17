@@ -20,3 +20,15 @@ The IFORA-58 baseline is Git commit `a19d622f788d1caf855b7f48ad9abc867a1589ce`. 
 
 - For copy-only changes, check the diff and grep results. Preserve operator commands, configuration values, and protocol/format fixtures.
 - Treat a removal of any existing identifier above as a separate compatibility change. Inventory its consumers, exercise upgrade and rollback on disposable data, then validate the same candidate on Demo before Dev. Do not use a global zero-match scan as the release gate for compatibility identifiers.
+
+The [tracked exception inventory](legacy-name-exceptions.tsv) counts each retained full-name spelling by path and class. It excludes the inventory file itself and inventories matching filenames separately. To compare future edits, stage them first, then run the following from the repository root. Each `diff` should be empty; investigate any new name before expanding the inventory.
+
+```bash
+LC_ALL=C diff -u \
+  <(awk -F '\t' '$1=="text"{print $2 ":" $3}' docs/project/legacy-name-exceptions.tsv | LC_ALL=C sort) \
+  <(git grep --cached -I -ioE 'identity[-_ .]*forge' -- . ':!docs/project/legacy-name-exceptions.tsv' |
+    awk -F: '{count[$1]++} END{for (path in count) print path ":" count[path]}' | LC_ALL=C sort)
+LC_ALL=C diff -u \
+  <(awk -F '\t' '$1=="path"{print $2}' docs/project/legacy-name-exceptions.tsv | LC_ALL=C sort) \
+  <(git ls-files | grep -Ei 'identity[-_ .]*forge' | LC_ALL=C sort)
+```
