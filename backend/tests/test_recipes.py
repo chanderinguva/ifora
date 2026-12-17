@@ -242,6 +242,24 @@ def test_condition_branches_and_stop_and_step_outputs(db, admin):
     assert [s["step_id"] for s in missing["steps"]] == ["a", "c", "c2", "stopit"]
 
 
+def test_dry_run_repeats_pure_step_outputs_for_same_input(admin):
+    rid = make_recipe(admin, definition("manual", [
+        step("first", "log", {"message": "hello {{trigger.payload.name}}"}),
+        step("second", "log", {"message": "{{steps.first.output.message}} again"}),
+    ]), publish=False, enable=False)
+    results = []
+    for _ in range(2):
+        response = admin.post(f"/admin/recipes/{rid}/test", {"payload": {"name": "world"}})
+        assert response.status_code == 200, response.text
+        run = response.json()
+        assert (run["mode"], run["status"]) == ("dry_run", "succeeded")
+        assert [(s["step_id"], s["output"]) for s in run["steps"]] == [
+            ("first", {"message": "hello world"}), ("second", {"message": "hello world again"}),
+        ]
+        results.append(run["id"])
+    assert results[0] != results[1]
+
+
 def test_dry_run_changes_nothing(db, admin):
     gid = new_group(admin)
     rid = make_recipe(admin, definition("user.created", [
