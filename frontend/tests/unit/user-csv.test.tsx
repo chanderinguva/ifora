@@ -117,6 +117,7 @@ it.each([
   expect(result).toHaveTextContent(`${invalid} to skip`);
   expect(result).toHaveTextContent("No users have been created yet");
   expect(result).toHaveTextContent("Example problem");
+  expect(result).not.toHaveTextContent("To retry, put only");
   expect((screen.getByTestId("csv-import") as HTMLButtonElement).disabled).toBe(disabled);
 });
 
@@ -127,11 +128,15 @@ it.each([1, 0])("reports the actual created count after import: %i", async (crea
   fireEvent.click(screen.getByTestId("csv-check"));
   await screen.findByTestId("csv-result");
   api.http.mockResolvedValueOnce({
-    dry_run: false, total: 3, valid: 2, invalid: 1, created, results: [], outcome: "staged",
+    dry_run: false, total: 3, valid: 2, invalid: 1, created, outcome: "staged",
+    results: [{ line: 2, name: "Example Row", ok: false, errors: ["Example problem"] }],
   });
   fireEvent.click(screen.getByTestId("csv-import"));
   expect(await screen.findByText(`${created} created`)).toBeInTheDocument();
   expect(screen.getByTestId("csv-result")).toHaveTextContent("1 with problems");
-  expect(screen.getByTestId("csv-result")).toHaveTextContent("(staged)");
+  const result = screen.getByTestId("csv-result");
+  expect(result).toHaveTextContent("(staged)");
+  if (created > 0) expect(result).toHaveTextContent("To retry, put only the rows listed below in a new CSV, fix their problems, then select Check file.");
+  else expect(result).not.toHaveTextContent("To retry, put only");
   expect(screen.queryByText("No users have been created yet.")).not.toBeInTheDocument();
 });
