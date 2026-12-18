@@ -5,7 +5,7 @@ import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { MixedUserCsvImport } from "@/components/mixed-user-csv-import";
+import { MixedImportWarning, MixedUserCsvImport, type MixedApplyStatus } from "@/components/mixed-user-csv-import";
 import { ExistingUserCsvPreview } from "@/components/existing-user-csv-preview";
 import { Badge, td, th } from "@/components/bits";
 import { API_URL } from "@/lib/api";
@@ -31,20 +31,29 @@ async function download(path: string, fallback: string) {
 }
 
 /** Export (honours the list's search and status filter), the import template, and the import dialog with a dry run first. */
-export function UserCsvButtons({ q, status, onToggleImport, onError }: { q: string; status: string; onToggleImport: () => void; onError: (m: string) => void }) {
+export function UserCsvButtons({ q, status, onToggleImport, onError, importApplying = false }: { q: string; status: string; onToggleImport: () => void; onError: (m: string) => void; importApplying?: boolean }) {
   const run = (path: string, name: string) => download(path, name).catch((e) => onError(e.message));
   return (
     <>
       <Button variant="outline" data-testid="export-csv" onClick={() => run(`/admin/users/export.csv${qs({ q, status })}`, "users.csv")}><Download className="mr-1 h-4 w-4" /> Export CSV</Button>
-      <Button variant="outline" data-testid="import-csv" onClick={onToggleImport}><Upload className="mr-1 h-4 w-4" /> Import CSV</Button>
+      <Button variant="outline" data-testid="import-csv" disabled={importApplying} onClick={onToggleImport}><Upload className="mr-1 h-4 w-4" /> Import CSV</Button>
     </>
   );
 }
 
-export function ImportPanel({ onClose, onImported, onError }: { onClose: () => void; onImported: () => void; onError: (m: string) => void }) {
+export function ImportPanel({ onClose, onImported, onError, mixedStatus: pageMixedStatus, onMixedStatus }: {
+  onClose: () => void;
+  onImported: () => void;
+  onError: (m: string) => void;
+  mixedStatus?: MixedApplyStatus;
+  onMixedStatus?: (status: MixedApplyStatus) => void;
+}) {
   const template = () => download("/admin/users/import-template.csv", "users-import-template.csv").catch((e) => onError(e.message));
   const [mode, setMode] = useState<"create" | "preview" | "mixed">("create");
-  const [mixedApplying, setMixedApplying] = useState(false);
+  const [localMixedStatus, setLocalMixedStatus] = useState<MixedApplyStatus>("idle");
+  const mixedStatus = pageMixedStatus ?? localMixedStatus;
+  const setMixedStatus = onMixedStatus ?? setLocalMixedStatus;
+  const mixedBlocked = mixedStatus !== "idle";
   const [cols, setCols] = useState<Columns | null>(null);
   const [text, setText] = useState("");
   const [fileName, setFileName] = useState("");
@@ -106,28 +115,31 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
       <CardHeader>
         <CardTitle>Import users from CSV</CardTitle>
         <div className="flex flex-wrap gap-2 pt-2" role="group" aria-label="CSV mode">
-          <Button type="button" size="sm" variant={mode === "create" ? "default" : "outline"} aria-pressed={mode === "create"} disabled={busy || mixedApplying} onClick={() => setMode("create")}>Create new users</Button>
-          <Button type="button" size="sm" variant={mode === "preview" ? "default" : "outline"} aria-pressed={mode === "preview"} disabled={busy || mixedApplying} onClick={() => setMode("preview")}>Preview existing-user updates</Button>
-          <Button type="button" size="sm" variant={mode === "mixed" ? "default" : "outline"} aria-pressed={mode === "mixed"} disabled={busy || mixedApplying} onClick={() => setMode("mixed")}>Create and update users</Button>
+          <Button type="button" size="sm" variant={mode === "create" ? "default" : "outline"} aria-pressed={mode === "create"} disabled={busy || mixedBlocked} onClick={() => setMode("create")}>Create new users</Button>
+          <Button type="button" size="sm" variant={mode === "preview" ? "default" : "outline"} aria-pressed={mode === "preview"} disabled={busy || mixedBlocked} onClick={() => setMode("preview")}>Preview existing-user updates</Button>
+          <Button type="button" size="sm" variant={mode === "mixed" ? "default" : "outline"} aria-pressed={mode === "mixed"} disabled={busy || mixedBlocked} onClick={() => setMode("mixed")}>Create and update users</Button>
         </div>
       </CardHeader>
+      {mixedStatus === "uncertain" && <CardContent>
+        <MixedImportWarning onAcknowledge={() => setMixedStatus("idle")} />
+      </CardContent>}
       <CardContent hidden={mode !== "create"} className="space-y-3">
         <p className="text-sm text-muted-foreground">
           Required columns: first_name, last_name. Leave username and email empty to generate them from the naming convention. Existing users are never changed, and passwords and administrator rights cannot be imported.
           Up to {cols?.max_rows ?? 500} rows. <button type="button" className="underline underline-offset-4" onClick={template} data-testid="download-template">Download the template</button>.
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <input ref={fileInput} type="file" accept=".csv,text/csv" aria-label="CSV file" data-testid="csv-file" disabled={busy} onChange={(e) => pick(e.currentTarget)} />
+          <input ref={fileInput} type="file" accept=".csv,text/csv" aria-label="CSV file" data-testid="csv-file" disabled={busy || mixedBlocked} onChange={(e) => pick(e.currentTarget)} />
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={invite} disabled={!cols?.email_configured || busy} onChange={(e) => { setInvite(e.target.checked); setResult(null); setError(""); }} />
+            <input type="checkbox" checked={invite} disabled={!cols?.email_configured || busy || mixedBlocked} onChange={(e) => { setInvite(e.target.checked); setResult(null); setError(""); }} />
             Email each new user an invitation {!cols?.email_configured && "(email is not configured)"}
           </label>
         </div>
         {!invite && <p className="text-xs text-muted-foreground">Without invitations, new users are created as <b>staged</b>; invite them later from their page.</p>}
         {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
         <div className="flex gap-2">
-          <Button disabled={!text || busy || reading} onClick={() => send(true)} data-testid="csv-check">{reading ? "Reading file…" : "Check file"}</Button>
-          <Button disabled={!result?.dry_run || !result.plan_id || result.valid === 0 || busy} onClick={() => send(false)} data-testid="csv-import">
+          <Button disabled={!text || busy || reading || mixedBlocked} onClick={() => send(true)} data-testid="csv-check">{reading ? "Reading file…" : "Check file"}</Button>
+          <Button disabled={!result?.dry_run || !result.plan_id || result.valid === 0 || busy || mixedBlocked} onClick={() => send(false)} data-testid="csv-import">
             {result?.dry_run && result.valid > 0 ? `Import ${result.valid} user${result.valid === 1 ? "" : "s"}` : "Import"}
           </Button>
           <Button variant="ghost" onClick={onClose}>Close</Button>
@@ -166,7 +178,7 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
         )}
       </CardContent>
       {mode === "preview" && <CardContent><ExistingUserCsvPreview onClose={onClose} /></CardContent>}
-      {mode === "mixed" && <CardContent><MixedUserCsvImport onClose={onClose} onImported={onImported} onApplying={setMixedApplying} /></CardContent>}
+      {mode === "mixed" && <CardContent><MixedUserCsvImport onClose={onClose} onImported={onImported} applyStatus={mixedStatus} onApplyStatus={setMixedStatus} /></CardContent>}
     </Card>
   );
 }

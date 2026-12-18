@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
+import { MixedImportWarning, type MixedApplyStatus } from "@/components/mixed-user-csv-import";
 import { ImportPanel } from "@/components/user-csv";
 import { ApiError } from "@/lib/http";
 
@@ -138,7 +140,7 @@ it.each(["unknown", "malformed", "stale"])("does not retry a %s outcome or call 
     expect(alert).toHaveTextContent("This plan was not applied");
     expect(screen.getByRole("button", { name: "Preview CSV" })).toBeEnabled();
   } else {
-    expect(alert).toHaveTextContent("could not confirm the outcome");
+    expect(alert).toHaveTextContent("could not confirm the mixed import outcome");
     expect(screen.getByRole("button", { name: "Preview CSV" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "I checked the directory" }));
     expect(screen.getByRole("button", { name: "Preview CSV" })).toBeDisabled();
@@ -154,4 +156,53 @@ it("does not arm approval for malformed plans", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Preview CSV" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not build a mixed preview");
   expect(screen.queryByRole("button", { name: "Apply selected rows" })).not.toBeInTheDocument();
+});
+
+it("retains the unknown status and request block across panel close and reopen", async () => {
+  function PageHarness() {
+    const [status, setStatus] = useState<MixedApplyStatus>("idle");
+    const [open, setOpen] = useState(true);
+    return open ? <ImportPanel onClose={() => setOpen(false)} onImported={vi.fn()} onError={vi.fn()}
+      mixedStatus={status} onMixedStatus={setStatus} /> : <>
+      {status === "uncertain" && <MixedImportWarning onAcknowledge={() => setStatus("idle")} />}
+      <button type="button" onClick={() => setOpen(true)}>Reopen import</button>
+    </>;
+  }
+  render(<PageHarness />);
+  await openAndCheck();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Line 2: Update" }));
+  fireEvent.click(review());
+  let reject!: (error: Error) => void;
+  api.http.mockReturnValueOnce(new Promise((_resolve, no) => { reject = no; }));
+  fireEvent.click(applyButton());
+  expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Create new users" })).toBeDisabled();
+  await act(async () => { reject(new Error("simulated disconnected response")); });
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not confirm the mixed import outcome");
+  expect(screen.getByRole("button", { name: "Create new users" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Check the directory");
+  fireEvent.click(screen.getByRole("button", { name: "Reopen import" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Check the directory");
+  expect(screen.getByLabelText("CSV file")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Check file" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Create and update users" })).toBeDisabled();
+  expect(api.http.mock.calls.filter(([path]) => path === applyPath)).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "I checked the directory" }));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Create and update users" }));
+  expect(screen.getByRole("button", { name: "Preview CSV" })).toBeDisabled();
+});
+
+it("explains unsupported group additions only for the fixed supported row detail", async () => {
+  mount();
+  api.http.mockImplementation((endpoint: string) => endpoint === previewPath ? Promise.resolve({
+    ...plan, results: [...plan.results.slice(0, 3), { ...plan.results[3], errors: [
+      "Group additions are unavailable in mixed import. Use the separately reviewed group tools.",
+      "untrusted raw row details",
+    ] }],
+  }) : Promise.resolve({ columns: [], ignored_on_import: [], max_rows: 500, email_configured: true }));
+  await openAndCheck();
+  expect(screen.getByText(/Use the group tools to review and add memberships separately/)).toBeVisible();
+  expect(screen.queryByText(/untrusted raw row details/)).not.toBeInTheDocument();
 });

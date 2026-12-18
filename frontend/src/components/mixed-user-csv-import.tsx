@@ -6,9 +6,22 @@ import { Button } from "@/components/ui/button";
 import { ApiError, http } from "@/lib/http";
 
 type RowStatus = "create" | "update" | "unchanged" | "unavailable";
-type Row = { line: number; status: RowStatus; profile_changes: string[]; group_additions: string[] };
+type Row = { line: number; status: RowStatus; errors?: string[]; profile_changes: string[]; group_additions: string[] };
 type Preview = { total: number; plan_id: string; results: Row[] };
 type Receipt = { import_id: string; results: { line: number; status: "created" | "updated" }[] };
+export type MixedApplyStatus = "idle" | "applying" | "uncertain";
+
+export function MixedImportWarning({ onAcknowledge }: { onAcknowledge: () => void }) {
+  return (
+    <div className="space-y-2">
+      <Alert variant="destructive" role="alert">
+        <AlertDescription>Ifora could not confirm the mixed import outcome. Check the directory or a recorded receipt before trying again. Do not apply the same rows without a fresh preview.</AlertDescription>
+      </Alert>
+      <Button type="button" variant="outline" onClick={onAcknowledge}>I checked the directory</Button>
+    </div>
+  );
+}
+
 const ROW_LABELS: Record<RowStatus, string> = { create: "Create", update: "Update", unchanged: "Unchanged", unavailable: "Needs attention" };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -30,6 +43,7 @@ function isPreview(value: unknown): value is Preview {
   return value.results.every((row: unknown) => {
     if (!isObject(row) || !isLine(row.line) || lines.has(row.line)
         || typeof row.status !== "string" || !["create", "update", "unchanged", "unavailable"].includes(row.status)
+        || (row.errors !== undefined && !isStringArray(row.errors))
         || !isStringArray(row.profile_changes) || !isStringArray(row.group_additions)) return false;
     lines.add(row.line);
     return true;
@@ -48,10 +62,11 @@ function isReceipt(value: unknown, expected: Map<number, "created" | "updated">)
   });
 }
 
-export function MixedUserCsvImport({ onClose, onImported, onApplying }: {
+export function MixedUserCsvImport({ onClose, onImported, applyStatus, onApplyStatus }: {
   onClose: () => void;
   onImported: () => void;
-  onApplying: (applying: boolean) => void;
+  applyStatus: MixedApplyStatus;
+  onApplyStatus: (status: MixedApplyStatus) => void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
@@ -64,7 +79,7 @@ export function MixedUserCsvImport({ onClose, onImported, onApplying }: {
   const [allowCreate, setAllowCreate] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const [uncertain, setUncertain] = useState(false);
+  const uncertain = applyStatus === "uncertain";
   const [error, setError] = useState("");
 
   function clearReview() {
@@ -148,7 +163,7 @@ export function MixedUserCsvImport({ onClose, onImported, onApplying }: {
   async function apply() {
     if (!preview || !confirmed || !chosen.length || applying.current || checking.current || uncertain) return;
     applying.current = true;
-    onApplying(true);
+    onApplyStatus("applying");
     setPhase("applying");
     setError("");
     const expected = new Map<number, "created" | "updated">(
@@ -158,6 +173,7 @@ export function MixedUserCsvImport({ onClose, onImported, onApplying }: {
     // A submitted plan is never reused, including after an interrupted/malformed reply.
     clearReview();
     let accepted = false;
+    let nextStatus: MixedApplyStatus = "idle";
     try {
       const response = await http<unknown>("/admin/users/mixed-import/apply", { method: "POST", body });
       if (!isReceipt(response, expected)) throw new Error("Unverified receipt");
@@ -169,23 +185,16 @@ export function MixedUserCsvImport({ onClose, onImported, onApplying }: {
       if (e instanceof ApiError && e.status === 409 && e.message === "The approved preview is no longer current. Check the file again.") {
         setError("The preview expired or the directory changed. This plan was not applied. Check the file again to review a fresh plan.");
       } else {
-        setError("Ifora could not confirm the outcome. Check the directory or a recorded receipt before trying again. Do not apply the same rows without a fresh preview.");
-        setUncertain(true);
+        nextStatus = "uncertain";
+        setCsv("");
+        if (fileInput.current) fileInput.current.value = "";
       }
     } finally {
       applying.current = false;
-      onApplying(false);
+      onApplyStatus(nextStatus);
       setPhase("idle");
     }
     if (accepted) onImported();
-  }
-
-  function acknowledgeOutcome() {
-    ++generation.current;
-    setUncertain(false);
-    setError("");
-    setCsv("");
-    if (fileInput.current) fileInput.current.value = "";
   }
 
   const count = (status: RowStatus) => preview?.results.filter((row) => row.status === status).length ?? 0;
@@ -205,7 +214,6 @@ export function MixedUserCsvImport({ onClose, onImported, onApplying }: {
         <Button type="button" variant="ghost" disabled={phase === "applying"} onClick={onClose}>Close</Button>
       </div>
       {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
-      {uncertain && <Button type="button" variant="outline" onClick={acknowledgeOutcome}>I checked the directory</Button>}
       <p role="status" aria-atomic="true" className="text-sm">
         {phase === "reading" ? "Reading CSV…" : phase === "previewing" ? "Previewing CSV…" : phase === "applying" ? "Applying selected rows…" : receipt
           ? `Import committed: ${receipt.results.filter((row) => row.status === "created").length} created, ${receipt.results.filter((row) => row.status === "updated").length} updated.`
@@ -228,7 +236,11 @@ export function MixedUserCsvImport({ onClose, onImported, onApplying }: {
                   <input type="checkbox" className="mt-1" checked={selected.has(row.line)} disabled={row.status === "create" && !allowCreate} onChange={(e) => updateSelection(row.line, e.target.checked)} />
                   Line {row.line}: {ROW_LABELS[row.status]}
                 </label> : <p className="font-medium">Line {row.line}: {ROW_LABELS[row.status]}</p>}
-                {row.status === "unavailable" && <p className="text-muted-foreground">This row will be skipped. Check its identifiers, required fields and group names in the CSV.</p>}
+                {row.status === "unavailable" && <p className="text-muted-foreground">{
+                  row.errors?.includes("Group additions are unavailable in mixed import. Use the separately reviewed group tools.")
+                    ? "This row will be skipped. Use the group tools to review and add memberships separately."
+                    : "This row will be skipped. Check its identifiers, required fields and requested changes."
+                }</p>}
                 {(row.status === "create" || row.status === "update") && <ul className="list-disc space-y-1 break-words pl-5">
                   {row.profile_changes.includes("first_name") && <li>First name would change</li>}
                   {row.profile_changes.includes("last_name") && <li>Last name would change</li>}
