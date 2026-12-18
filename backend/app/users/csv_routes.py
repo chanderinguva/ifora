@@ -9,7 +9,7 @@ import hashlib
 import hmac
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
@@ -192,8 +192,9 @@ class UpdatePreviewBody(BaseModel):
 
 
 _UPDATE_NAMES = ("first_name", "last_name")  # Both group-rule validators forbid these fields.
-_UPDATE_REFERENCE = {"id", "email", "username", *csvio.READ_ONLY}
-_UNAVAILABLE = "Cannot preview this row. Check the exported user ID and the fields or groups provided."
+_UPDATE_IDENTIFIERS = {"id", "email", "username"}
+_UPDATE_REFERENCE = _UPDATE_IDENTIFIERS | set(csvio.READ_ONLY)
+_UNAVAILABLE = "Cannot preview this row. Check the user identifiers and the fields or groups provided."
 
 
 def _preview_target_id(raw: str) -> int | None:
@@ -201,6 +202,38 @@ def _preview_target_id(raw: str) -> int | None:
         return None
     value = int(raw)
     return value if value <= 2_147_483_647 else None
+
+
+def _preview_targets(db: Session, rows: list[dict[str, str]]) -> tuple[list[int | None], dict[int, User]]:
+    def name(raw: str, limit: int) -> str | None:
+        return raw.lower() if raw and len(raw) <= limit and "\x00" not in raw else None
+
+    keys = [
+        (_preview_target_id(row.get("id", "")), name(row.get("email", ""), 255), name(row.get("username", ""), 100))
+        for row in rows
+    ]
+    id_keys, email_keys, username_keys = ({value for value in column if value is not None} for column in zip(*keys))
+    email, username = func.lower(User.email), func.lower(User.username)
+    candidates = db.query(User, email, username).filter(or_(
+        User.id.in_(id_keys), email.in_(email_keys), username.in_(username_keys),
+    ))
+    users, by_email, by_username = {}, defaultdict(set), defaultdict(set)
+    for user, normalized_email, normalized_username in candidates:
+        users[user.id] = user
+        by_email[normalized_email].add(user.id)
+        by_username[normalized_username].add(user.id)
+    matched = []
+    for row, (user_id, email_key, username_key) in zip(rows, keys):
+        provided = []
+        if row.get("id"):
+            provided.append({user_id} if user_id in users else set())
+        if row.get("email"):
+            provided.append(by_email.get(email_key, set()))
+        if row.get("username"):
+            provided.append(by_username.get(username_key, set()))
+        matched.append(next(iter(provided[0])) if provided and len(provided[0]) == 1
+                       and all(candidates == provided[0] for candidates in provided) else None)
+    return matched, {i: users[i] for i in set(matched) if i is not None}
 
 
 @router.post("/update-preview")
@@ -216,13 +249,12 @@ def preview_existing_users(
         headers, rows = csvio.read(body.csv)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Could not read the CSV. Check its format and row limit.") from exc
-    if "id" not in headers or not rows:
-        raise HTTPException(status_code=422, detail="A CSV with an exported id column and at least one row is required.")
+    if not _UPDATE_IDENTIFIERS.intersection(headers) or not rows:
+        raise HTTPException(status_code=422, detail="A CSV with an id, email, or username column and at least one row is required.")
     response.headers["Cache-Control"] = "no-store"
 
-    ids = [_preview_target_id(row.get("id", "")) for row in rows]
+    ids, targets = _preview_targets(db, rows)
     frequencies = Counter(ids)
-    targets = {u.id: u for u in db.query(User).filter(User.id.in_([i for i in ids if i is not None])).all()}
     membership = user_group_association.c
     delegated = {uid for (uid,) in db.query(AdminRoleAssignment.user_id).filter(AdminRoleAssignment.user_id.in_(targets))}
     delegated.update(uid for (uid,) in db.query(membership.user_id)
@@ -248,11 +280,7 @@ def preview_existing_users(
     for row, target_id, requested_groups in zip(rows, ids, row_groups):
         target = targets.get(target_id)
         desired = {key: row[key] for key in _UPDATE_NAMES if row.get(key)}
-        matches = target is not None and all(
-            not row.get(key) or row[key].casefold() == (getattr(target, key) or "").casefold()
-            for key in ("email", "username")
-        )
-        if (not matches or frequencies[target_id] != 1 or target.is_admin or target.is_super_admin or target_id in delegated
+        if (target is None or frequencies[target_id] != 1 or target.is_admin or target.is_super_admin or target_id in delegated
                 or any(row.get(key) for key in unsupported) or any(len(value) > 100 for value in desired.values())
                 or len(requested_groups) > 20 or any(name not in eligible for name in requested_groups)):
             results.append({"line": row["_line"], "status": "unavailable", "errors": [_UNAVAILABLE],

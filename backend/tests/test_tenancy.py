@@ -263,3 +263,18 @@ def test_existing_user_preview_resolves_existing_membership_in_same_tenant(db, t
     assert super_admin.post(f"/admin/groups/{group_id}/members", {"user_id": user.id}).status_code in (200, 201)
     result = super_admin.post(path, body).json()["results"]
     assert [row["status"] for row in result] == ["unchanged", "unavailable"]
+
+
+def test_existing_user_preview_only_resolves_local_aliases(db, tenant_b, super_admin):
+    make_user(db, "local.preview@example.test", first_name="Old", username="same-alias")
+    other = b_session(tenant_b)
+    try:
+        make_user(other, "other.preview@example.test", username="same-alias")
+    finally:
+        other.close()
+    path = "/admin/users/update-preview"
+    foreign = super_admin.post(path, {"csv": "email,first_name\nother.preview@example.test,New"}).json()["results"][0]
+    assert foreign["status"] == "unavailable"
+    local = super_admin.post(path, {"csv": "username,first_name\nSAME-ALIAS,New"}).json()["results"][0]
+    assert local["status"] == "proposed"
+    assert local["profile_changes"] == ["first_name"]
