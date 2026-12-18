@@ -202,7 +202,8 @@ export function MixedUserCsvImport({ onClose, onImported, applyStatus, onApplySt
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
         Preview a CSV before choosing which rows to apply. Use an existing user’s ID, email or username for updates.
-        Rows that need attention or are unchanged cannot be applied. New users are created as staged, with no invitations.
+        To create a user, provide a first name, last name, unused email, and unused username. New users are staged without invitations.
+        Rows that need attention or are unchanged cannot be applied.
         This import never removes groups or deactivates users.
       </p>
       <label className="flex flex-col gap-1 text-sm font-medium">
@@ -239,7 +240,9 @@ export function MixedUserCsvImport({ onClose, onImported, applyStatus, onApplySt
                 {row.status === "unavailable" && <p className="text-muted-foreground">{
                   row.errors?.includes("Group additions are unavailable in mixed import. Use the separately reviewed group tools.")
                     ? "This row will be skipped. Use the group tools to review and add memberships separately."
-                    : "This row will be skipped. Check its identifiers, required fields and requested changes."
+                    : row.errors?.includes("A new user needs valid names and both an explicit email and username that are not in use.")
+                      ? "This row will be skipped. Add a first name, last name, unused email, and unused username to create this user."
+                      : "This row will be skipped. Check its identifiers, required fields and requested changes."
                 }</p>}
                 {(row.status === "create" || row.status === "update") && <ul className="list-disc space-y-1 break-words pl-5">
                   {row.profile_changes.includes("first_name") && <li>First name would change</li>}

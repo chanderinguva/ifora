@@ -206,3 +206,18 @@ it("explains unsupported group additions only for the fixed supported row detail
   expect(screen.getByText(/Use the group tools to review and add memberships separately/)).toBeVisible();
   expect(screen.queryByText(/untrusted raw row details/)).not.toBeInTheDocument();
 });
+
+it("explains explicit create identifiers and maps only the exact fixed row reason", async () => {
+  mount();
+  api.http.mockImplementation((path: string) => path === previewPath
+    ? Promise.resolve({ ...plan, results: plan.results.map((row) => row.line === 5 ? {
+      ...row,
+      errors: ["A new user needs valid names and both an explicit email and username that are not in use.", "raw fixture reason"],
+    } : row) })
+    : Promise.resolve({ columns: [], ignored_on_import: [], max_rows: 500, email_configured: true }));
+  await openAndCheck();
+  expect(screen.getByText(/To create a user, provide a first name, last name, unused email, and unused username/)).toBeVisible();
+  expect(screen.getByText(/Add a first name, last name, unused email, and unused username/)).toBeVisible();
+  expect(screen.queryByText(/raw fixture reason/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: /Line 5/ })).not.toBeInTheDocument();
+});
