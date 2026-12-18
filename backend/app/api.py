@@ -179,6 +179,7 @@ def create_app() -> FastAPI:
     from backend.app.profiles.avatar import router as avatar_router
     from backend.app.profiles.routes import router as profiles_router
     from backend.app.users.csv_routes import router as users_csv_router
+    from backend.app.users.mixed_csv import router as users_mixed_csv_router
     from backend.app.users.routes import router as users_router
 
     from backend.app.oidc.routes import admin_router as oidc_admin_router, public_router as oidc_public_router
@@ -290,7 +291,7 @@ def create_app() -> FastAPI:
 
     app.include_router(search_router, prefix="/api/v1")
     app.include_router(slack_idea_router, prefix="/api/v1")
-    for r in (users_csv_router, users_router, groups_router, profiles_router, avatar_router, audit_router, dashboard_router, setup_checklist_router, mfa_router, passkey_router, role_router, stepup_router):
+    for r in (users_mixed_csv_router, users_csv_router, users_router, groups_router, profiles_router, avatar_router, audit_router, dashboard_router, setup_checklist_router, mfa_router, passkey_router, role_router, stepup_router):
         app.include_router(r, prefix="/api/v1")
 
     return app
