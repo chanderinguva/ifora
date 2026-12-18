@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/http";
 import { ImportPanel } from "@/components/user-csv";
 
 const api = vi.hoisted(() => ({ http: vi.fn() }));
@@ -117,4 +118,21 @@ it("does not echo a rejected request's raw details", async () => {
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Could not generate a preview"));
   expect(screen.getByRole("alert")).not.toHaveTextContent("private fixture");
   expect(screen.queryByRole("list", { name: "CSV preview rows" })).not.toBeInTheDocument();
+});
+
+it.each([
+  [422, "A CSV with an exported id column and at least one row is required.", true],
+  [400, "A CSV with an exported id column and at least one row is required.", false],
+  [422, "A CSV with an exported id column and at least one row is required. Private fixture", false],
+])("maps only the fixed missing exported id error (status %i)", async (status, detail, actionable) => {
+  mount();
+  enablePreview();
+  expect(screen.getByText(/Start with/, { selector: "p" })).toHaveTextContent("Users > Export CSV");
+  expect(screen.getByText(/Start with/, { selector: "p" })).toHaveTextContent("list only the groups you want to add");
+  await act(async () => { chooseFile(Promise.resolve("new user fixture")); });
+  api.http.mockRejectedValueOnce(new ApiError(status, detail));
+  fireEvent.click(check());
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(actionable ? "Start with Users > Export CSV and keep the id column unchanged" : "Could not generate a preview");
+  expect(alert).not.toHaveTextContent("Private fixture");
 });
