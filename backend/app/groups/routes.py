@@ -55,6 +55,7 @@ class GroupUpdate(BaseModel):
 
 class MemberAdd(BaseModel):
     user_id: int
+    staged_picker: bool = Field(False, strict=True)
 
 
 def _group_or_404(db: Session, group_id: int) -> Group:
@@ -64,8 +65,17 @@ def _group_or_404(db: Session, group_id: int) -> Group:
     return g
 
 
+def _staged_member_picker_eligible(db: Session | None, group: Group) -> bool:
+    return bool(db is not None and not group.is_system_group and group.type in {"team", "project", "other"}
+                and not role_resolve.group_has_roles(db, group.id))
+
+
+_STAGED_PICKER_CHANGED = "This staged selection is no longer eligible. Refresh the group and try again."
+
+
 def _detail(g: Group) -> dict:
     d = g.to_dict()
+    d["staged_member_picker_eligible"] = _staged_member_picker_eligible(object_session(g), g)
     via = {}
     if g.members:
         from sqlalchemy import select as _select
@@ -282,12 +292,16 @@ def add_member(
     actor: User = Depends(require_admin),
 ):
     g = _group_or_404(db, group_id)
+    if body.staged_picker and not _staged_member_picker_eligible(db, g):
+        raise HTTPException(status_code=409, detail=_STAGED_PICKER_CHANGED)
     if g.is_system_group:
         raise HTTPException(status_code=403, detail="System groups cannot be modified")
     role_resolve.guard_role_groups(db, [g.id], actor)
     user = db.get(User, body.user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
+    if body.staged_picker and user.status != "staged":
+        raise HTTPException(status_code=409, detail=_STAGED_PICKER_CHANGED)
     exists = db.execute(
         user_group_association.select().where(
             user_group_association.c.group_id == g.id, user_group_association.c.user_id == user.id
