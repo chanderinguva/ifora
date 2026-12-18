@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Download, Star, X } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,34 @@ function loadSaved(): Record<string, Filters> {
   try { return JSON.parse(localStorage.getItem(SAVED_KEY) || "{}"); } catch { return {}; }
 }
 
+function SaveFilterDialog({ onSave, onClose }: { onSave: (name: string) => void; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const input = useId();
+  const description = useId();
+  const [name, setName] = useState("");
+  useEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => dialog?.close(); }, []);
+
+  return <dialog ref={ref} aria-labelledby={title} aria-describedby={description}
+    onCancel={(event) => { event.preventDefault(); ref.current?.close(); onClose(); }}
+    className="m-auto w-[min(28rem,calc(100%_-_2rem))] rounded-xl border bg-background p-0 text-foreground shadow-xl backdrop:bg-black/40">
+    <form className="space-y-4 p-6" onSubmit={(event) => { event.preventDefault(); if (name.trim()) { ref.current?.close(); onSave(name.trim()); } }}>
+      <div>
+        <h2 id={title} className="text-lg font-semibold">Save filter</h2>
+        <p id={description} className="mt-1 text-sm text-muted-foreground">Save the current System Log filters in this browser.</p>
+      </div>
+      <div className="space-y-2">
+        <label htmlFor={input} className="text-sm font-medium">Filter name</label>
+        <Input id={input} autoFocus required value={name} onChange={(event) => setName(event.target.value)} />
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={() => { ref.current?.close(); onClose(); }}>Cancel</Button>
+        <Button type="submit" disabled={!name.trim()}>Save filter</Button>
+      </div>
+    </form>
+  </dialog>;
+}
+
 export default function AuditPage() {
   const [data, setData] = useState<Page<AuditEvent> | null>(null);
   const [actions, setActions] = useState<string[]>([]);
@@ -33,6 +61,8 @@ export default function AuditPage() {
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<AuditEvent | null>(null);
   const [saved, setSaved] = useState<Record<string, Filters>>({});
+  const [namingFilter, setNamingFilter] = useState(false);
+  const saveFilterButton = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -66,12 +96,16 @@ export default function AuditPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Export failed"); }
   }
 
-  function saveFilter() {
-    const name = window.prompt("Name this filter");
-    if (!name?.trim()) return;
+  function closeSaveFilter() {
+    setNamingFilter(false);
+    saveFilterButton.current?.focus();
+  }
+
+  function saveFilter(name: string) {
     const next = { ...loadSaved(), [name.trim().slice(0, 60)]: f };
     try { localStorage.setItem(SAVED_KEY, JSON.stringify(next)); } catch { /* storage may be unavailable */ }
     setSaved(next);
+    closeSaveFilter();
   }
   function dropFilter(name: string) {
     const next = { ...loadSaved() }; delete next[name];
@@ -97,8 +131,9 @@ export default function AuditPage() {
           {RANGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
         {active && <Button variant="ghost" size="sm" onClick={() => { setF(EMPTY); setPage(1); }}>Clear</Button>}
-        {active && <Button variant="outline" size="sm" onClick={saveFilter} data-testid="audit-save-filter"><Star className="mr-1 h-4 w-4" /> Save filter</Button>}
+        {active && <Button ref={saveFilterButton} variant="outline" size="sm" onClick={() => setNamingFilter(true)} data-testid="audit-save-filter"><Star className="mr-1 h-4 w-4" /> Save filter</Button>}
       </div>
+      {namingFilter && <SaveFilterDialog onSave={saveFilter} onClose={closeSaveFilter} />}
       {(f.target_type || f.target_id) && (
         <p className="mb-3 text-sm text-muted-foreground">Showing events for {f.target_type || "target"} #{f.target_id}. <button className="underline" onClick={() => set({ target_type: "", target_id: "" })}>Remove</button></p>
       )}
