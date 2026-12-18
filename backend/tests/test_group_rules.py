@@ -2,6 +2,10 @@
 
 import pytest
 
+import csv
+import io
+import json
+
 from backend.app.config import settings
 from tests.conftest import Api, STRONG, make_user
 
@@ -285,6 +289,13 @@ def test_attribute_edits_audit_rule_membership_add_and_remove(db, admin):
         assert event["target_id"] == str(gid)
         assert event["metadata"]["user_id"] == user.id
         assert event["metadata"]["via_rule"] == rid
+
+        export = admin.get(f"/admin/audit/export?action={action}&target_type=group&target_id={gid}")
+        assert export.status_code == 200
+        row, = list(csv.DictReader(io.StringIO(export.text)))
+        for key in ("id", "actor_id", "action", "target_type", "target_id"):
+            assert row[key] == str(event[key])
+        assert json.loads(row["metadata"]) == event["metadata"]
 
 
 # ---- create user: groups and generated password -------------------------------------------
