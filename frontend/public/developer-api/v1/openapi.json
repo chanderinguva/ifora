@@ -1,0 +1,345 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Ifora public API reference",
+    "version": "1.0.0",
+    "description": "Curated discovery and read-only SCIM reference. Public documentation does not grant API access."
+  },
+  "paths": {
+    "/.well-known/openid-configuration": {
+      "get": {
+        "summary": "Discover OpenID Connect configuration",
+        "description": "Provider configuration for the selected issuer.",
+        "tags": [
+          "OpenID Connect"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Provider configuration for the selected issuer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/jwks": {
+      "get": {
+        "summary": "Read public signing keys",
+        "description": "JSON Web Key Set with public signing keys.",
+        "tags": [
+          "OpenID Connect"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "JSON Web Key Set with public signing keys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/saml/metadata": {
+      "get": {
+        "summary": "Read SAML identity provider metadata",
+        "description": "XML metadata for the identity provider.",
+        "tags": [
+          "SAML"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "XML metadata for the identity provider.",
+            "content": {
+              "application/samlmetadata+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/scim/v2/ServiceProviderConfig": {
+      "get": {
+        "summary": "Read SCIM provider configuration",
+        "description": "Capabilities reported by the SCIM service.",
+        "tags": [
+          "SCIM"
+        ],
+        "security": [
+          {
+            "scimBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Capabilities reported by the SCIM service.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid SCIM provisioning token is required."
+          },
+          "403": {
+            "description": "The token does not allow this request."
+          }
+        }
+      }
+    },
+    "/scim/v2/ResourceTypes": {
+      "get": {
+        "summary": "List SCIM resource types",
+        "description": "Supported resource types in a SCIM ListResponse.",
+        "tags": [
+          "SCIM"
+        ],
+        "security": [
+          {
+            "scimBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Supported resource types in a SCIM ListResponse.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid SCIM provisioning token is required."
+          },
+          "403": {
+            "description": "The token does not allow this request."
+          }
+        }
+      }
+    },
+    "/scim/v2/Schemas": {
+      "get": {
+        "summary": "List SCIM schemas",
+        "description": "Supported schemas in a SCIM ListResponse.",
+        "tags": [
+          "SCIM"
+        ],
+        "security": [
+          {
+            "scimBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Supported schemas in a SCIM ListResponse.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid SCIM provisioning token is required."
+          },
+          "403": {
+            "description": "The token does not allow this request."
+          }
+        }
+      }
+    },
+    "/scim/v2/Users": {
+      "get": {
+        "summary": "List SCIM users",
+        "description": "A paginated SCIM ListResponse scoped to the provisioning token.",
+        "tags": [
+          "SCIM"
+        ],
+        "security": [
+          {
+            "scimBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A paginated SCIM ListResponse scoped to the provisioning token.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemas",
+                    "Resources",
+                    "totalResults",
+                    "startIndex",
+                    "itemsPerPage"
+                  ],
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "Resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "totalResults": {
+                      "type": "integer"
+                    },
+                    "startIndex": {
+                      "type": "integer"
+                    },
+                    "itemsPerPage": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid SCIM provisioning token is required."
+          },
+          "403": {
+            "description": "The token does not allow this request."
+          }
+        },
+        "parameters": [
+          {
+            "name": "startIndex",
+            "in": "query",
+            "description": "One-based starting position.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "description": "Requested page size.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      }
+    },
+    "/scim/v2/Groups": {
+      "get": {
+        "summary": "List SCIM groups",
+        "description": "A paginated SCIM ListResponse. The token must allow Groups access; Users-only tokens are not sufficient.",
+        "tags": [
+          "SCIM"
+        ],
+        "security": [
+          {
+            "scimBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A paginated SCIM ListResponse. The token must allow Groups access; Users-only tokens are not sufficient.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemas",
+                    "Resources",
+                    "totalResults",
+                    "startIndex",
+                    "itemsPerPage"
+                  ],
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "Resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "totalResults": {
+                      "type": "integer"
+                    },
+                    "startIndex": {
+                      "type": "integer"
+                    },
+                    "itemsPerPage": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid SCIM provisioning token is required."
+          },
+          "403": {
+            "description": "The token does not allow this request."
+          }
+        },
+        "parameters": [
+          {
+            "name": "startIndex",
+            "in": "query",
+            "description": "One-based starting position.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "description": "Requested page size.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "scimBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An Ifora SCIM provisioning token; not an app API token or browser session."
+      }
+    }
+  }
+}

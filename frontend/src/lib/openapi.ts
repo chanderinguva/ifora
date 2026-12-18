@@ -14,8 +14,8 @@ export type Operation = {
   bodyExample: unknown;
   bodyContentType: string | null;
   responses: { code: string; description: string }[];
-  /** /admin/** accepts an API token; everything else needs a browser session. */
-  tokenOk: boolean;
+  scimBearer: boolean;
+  responseType: "json" | "text";
 };
 
 const METHODS = ["get", "post", "put", "patch", "delete"];
@@ -104,7 +104,8 @@ export function operations(spec: Spec): Operation[] {
         bodyExample: bodySchema && ct === "application/json" ? example(spec, bodySchema) : null,
         bodyContentType: ct,
         responses: Object.entries(op.responses ?? {}).map(([code, r]: [string, any]) => ({ code, description: r?.description ?? "" })),
-        tokenOk: path.startsWith("/api/v1/admin/"),
+        scimBearer: !!op.security?.some((scheme: Record<string, unknown>) => "scimBearer" in scheme),
+        responseType: op.responses?.["200"]?.content?.["application/samlmetadata+xml"] ? "text" : "json",
       });
     }
   }
@@ -117,106 +118,42 @@ export function tagsOf(ops: Operation[]): { tag: string; count: number }[] {
   return Array.from(m, ([tag, count]) => ({ tag, count })).sort((a, b) => a.tag.localeCompare(b.tag));
 }
 
-const json = (v: unknown) => JSON.stringify(v, null, 2);
-const queryOf = (op: Operation) => {
-  const q = op.params.filter((p) => p.in === "query" && p.required).map((p) => `${p.name}=value`);
-  return q.length ? `?${q.join("&")}` : "";
-};
-
 export function snippets(op: Operation, base: string): { curl: string; python: string; javascript: string } {
-  const url = `${base}${op.path}${queryOf(op)}`;
-  const hasBody = op.bodyExample !== null && op.bodyExample !== undefined;
-  const unsafe = op.method !== "GET";
-  const bodyJson = hasBody ? json(op.bodyExample) : "";
-
-  const curlHeaders = [op.tokenOk ? `-H "Authorization: Bearer $IFORA_API_TOKEN"` : `-b cookies.txt`];
-  if (!op.tokenOk && unsafe) curlHeaders.push(`-H "X-CSRF-Token: $CSRF_TOKEN"`);
-  if (hasBody) curlHeaders.push(`-H "Content-Type: application/json"`);
-  const curl = [`curl -X ${op.method} "${url}"`, ...curlHeaders.map((h) => `  ${h}`), ...(hasBody ? [`  -d '${bodyJson.replace(/'/g, "'\\''")}'`] : [])].join(" \\\n");
-
-  const pyHeaders = op.tokenOk ? `{"Authorization": f"Bearer {os.environ['IFORA_API_TOKEN']}"}` : `{"X-CSRF-Token": csrf_token}` ;
-  const pyBody = hasBody ? bodyJson.replace(/\btrue\b/g, "True").replace(/\bfalse\b/g, "False").replace(/\bnull\b/g, "None") : "";
-  const python = [
-    "import os",
-    "import requests",
-    "",
-    ...(op.tokenOk ? [] : ["# Sign in with POST /api/v1/login first; reuse that session's cookies and the csrf_token it returns.", "session = requests.Session()", ""]),
-    `r = ${op.tokenOk ? "requests" : "session"}.${op.method.toLowerCase()}(`,
-    `    "${url}",`,
-    ...(op.tokenOk || unsafe ? [`    headers=${pyHeaders},`] : []),
-    ...(hasBody ? [`    json=${pyBody.split("\n").join("\n    ")},`] : []),
-    ")",
-    "r.raise_for_status()",
-    "print(r.json())",
-  ].join("\n");
-
-  const jsHeaders = [op.tokenOk ? "Authorization: `Bearer ${process.env.IFORA_API_TOKEN}`" : null, !op.tokenOk && unsafe ? `"X-CSRF-Token": csrfToken` : null, hasBody ? `"Content-Type": "application/json"` : null].filter(Boolean);
-  const javascript = [
-    ...(op.tokenOk ? [] : ["// In a browser: sign in with POST /api/v1/login (credentials: \"include\") and keep the csrf_token it returns."]),
-    `const res = await fetch("${url}", {`,
-    `  method: "${op.method}",`,
-    ...(op.tokenOk ? [] : [`  credentials: "include",`]),
-    ...(jsHeaders.length ? [`  headers: { ${jsHeaders.join(", ")} },`] : []),
-    ...(hasBody ? [`  body: JSON.stringify(${bodyJson.split("\n").join("\n  ")}),`] : []),
-    "});",
-    "if (!res.ok) throw new Error(await res.text());",
-    "console.log(await res.json());",
-  ].join("\n");
-
-  return { curl, python, javascript };
+  const url = base + op.path;
+  return {
+    curl: `curl -X ${op.method}${op.scimBearer ? ' -H "Authorization: Bearer $IFORA_SCIM_TOKEN"' : ""} "${url}"`,
+    python: [
+      ...(op.scimBearer ? ["import os"] : []), "import requests",
+      `r = requests.get("${url}"${op.scimBearer ? `, headers={"Authorization": f"Bearer {os.environ['IFORA_SCIM_TOKEN']}"}` : ""})`,
+      "r.raise_for_status()", op.responseType === "json" ? "print(r.json())" : "print(r.text)",
+    ].join("\n"),
+    javascript: [
+      `const res = await fetch("${url}"${op.scimBearer ? ', { headers: { Authorization: `Bearer ${process.env.IFORA_SCIM_TOKEN}` } }' : ""});`,
+      "if (!res.ok) throw new Error(await res.text());",
+      `console.log(await res.${op.responseType}());`,
+    ].join("\n"),
+  };
 }
 
-/** Postman Collection v2.1, built from the live spec: one folder per tag, {{baseUrl}} and {{apiToken}} variables. */
-export function postmanCollection(spec: Spec, ops: Operation[], base: string): unknown {
+/** Postman collection for the curated public reference. No credentials or deployment URL are stored. */
+export function postmanCollection(spec: Spec, ops: Operation[]): unknown {
   const folders = new Map<string, unknown[]>();
   for (const op of ops) {
-    const segments = op.path.split("/").filter(Boolean).map((s) => s.replace(/^\{(.+)\}$/, ":$1"));
-    const headers: { key: string; value: string }[] = [];
-    if (!op.tokenOk && op.method !== "GET") headers.push({ key: "X-CSRF-Token", value: "{{csrfToken}}" });
-    if (op.bodyContentType === "application/json") headers.push({ key: "Content-Type", value: "application/json" });
-    const req: Record<string, unknown> = {
-      method: op.method,
-      header: headers,
-      url: {
-        raw: `{{baseUrl}}/${segments.join("/")}`,
-        host: ["{{baseUrl}}"],
-        path: segments,
-        variable: op.params.filter((p) => p.in === "path").map((p) => ({ key: p.name, value: "", description: p.description })),
-        query: op.params.filter((p) => p.in === "query").map((p) => ({ key: p.name, value: "", description: p.description, disabled: !p.required })),
-      },
-      description: [op.description || op.summary, op.tokenOk ? "Accepts an API token (Bearer {{apiToken}})." : "Needs a browser session: send POST /api/v1/login first (Postman keeps the cookie), then put the csrf_token it returns in {{csrfToken}}."].filter(Boolean).join("\n\n"),
-    };
-    if (!op.tokenOk) req.auth = { type: "noauth" };
-    if (op.bodyContentType === "application/json" && op.bodyExample !== null) req.body = { mode: "raw", raw: json(op.bodyExample), options: { raw: { language: "json" } } };
+    const path = op.path.split("/").filter(Boolean);
     const list = folders.get(op.tag) ?? [];
-    list.push({ name: `${op.summary || op.path}`, request: req });
+    list.push({ name: op.summary, request: {
+      method: op.method, description: op.description,
+      auth: op.scimBearer ? { type: "bearer", bearer: [{ key: "token", value: "{{scimToken}}", type: "string" }] } : { type: "noauth" },
+      url: { raw: "{{baseUrl}}" + op.path, host: ["{{baseUrl}}"], path,
+        query: op.params.map((p) => ({ key: p.name, value: "", description: p.description, disabled: !p.required })) },
+    } });
     folders.set(op.tag, list);
   }
   return {
-    info: {
-      name: `${spec.info.title} ${spec.info.version}`,
-      description: "Generated from the live OpenAPI document. Set apiToken (Administrators & API tokens) for /api/v1/admin/** calls. Responses follow SCIM 2.0: resources carry schemas and meta, lists are a ListResponse, errors are a SCIM Error. The collection's Tests tab checks this on every request.",
-      schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    },
-    event: [{
-      listen: "test",
-      script: {
-        type: "text/javascript",
-        exec: [
-          "// Every JSON reply is a SCIM resource, ListResponse or Error.",
-          "const ok = pm.response.code >= 200 && pm.response.code < 300;",
-          "let body = null; try { body = pm.response.json(); } catch (e) { /* no body */ }",
-          "if (body && typeof body === 'object' && !Array.isArray(body)) {",
-          "  if (!ok) pm.test('error is a SCIM Error', () => { pm.expect(body.schemas).to.include('urn:ietf:params:scim:api:messages:2.0:Error'); pm.expect(body.status).to.eql(String(pm.response.code)); pm.expect(body.detail).to.be.a('string'); });",
-          "  else if (Array.isArray(body.Resources)) pm.test('list is a SCIM ListResponse', () => { pm.expect(body.schemas).to.include('urn:ietf:params:scim:api:messages:2.0:ListResponse'); pm.expect(body.totalResults).to.be.a('number'); });",
-          "  else if (body.id !== undefined) pm.test('resource has schemas and meta', () => { pm.expect(body.schemas).to.be.an('array').that.is.not.empty; pm.expect(body.meta).to.have.property('resourceType'); });",
-          "}",
-        ],
-      },
-    }],
-    auth: { type: "bearer", bearer: [{ key: "token", value: "{{apiToken}}", type: "string" }] },
-    variable: [{ key: "baseUrl", value: base }, { key: "apiToken", value: "" }, { key: "csrfToken", value: "" }],
-    item: Array.from(folders, ([name, item]) => ({ name, item })).sort((a, b) => a.name.localeCompare(b.name)),
+    info: { name: `${spec.info.title} ${spec.info.version}`, description: spec.info.description,
+      schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+    variable: [{ key: "baseUrl", value: "" }, { key: "scimToken", value: "" }],
+    item: Array.from(folders, ([name, item]) => ({ name, item })),
   };
 }
 

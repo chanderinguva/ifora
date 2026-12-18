@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Download, ExternalLink } from "lucide-react";
+import { Check, Copy, Download } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +13,9 @@ import { download, operations, postmanCollection, snippets, tagsOf, type Operati
 
 const TABS = [["start", "Getting started"], ["reference", "API reference"], ["postman", "Postman & OpenAPI"], ["sdk", "SDKs"], ["mcp", "MCP"]] as const;
 type Tab = (typeof TABS)[number][0];
-const SPEC_URL = `${API_URL}/openapi.json`;
+const SPEC_URL = "/developer-api/v1/openapi.json";
+const PUBLIC_DOCS = "https://github.com/chanderinguva/ifora/blob/main/docs/api/v1/README.md";
+const EXAMPLE_ORIGIN = "https://ifora.example";
 
 const METHOD_TONE: Record<string, string> = {
   GET: "bg-secondary text-foreground",
@@ -44,7 +46,7 @@ function Code({ text, label }: { text: string; label?: string }) {
 
 function OperationRow({ op, open, onToggle }: { op: Operation; open: boolean; onToggle: () => void }) {
   const [lang, setLang] = useState<"curl" | "python" | "javascript">("curl");
-  const code = useMemo(() => (open ? snippets(op, API_URL) : null), [open, op]);
+  const code = useMemo(() => (open ? snippets(op, EXAMPLE_ORIGIN) : null), [open, op]);
   return (
     <div className="border-b last:border-b-0" data-testid="api-op">
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent/40">
@@ -56,7 +58,7 @@ function OperationRow({ op, open, onToggle }: { op: Operation; open: boolean; on
         <div className="space-y-4 px-3 pb-4 pt-1">
           {op.description && <p className="whitespace-pre-line text-sm text-muted-foreground">{op.description}</p>}
           <p className="text-xs text-muted-foreground">
-            {op.tokenOk ? "Accepts an API token (Authorization: Bearer idf_api_…) or a browser session." : "Needs a browser session (cookie plus X-CSRF-Token on changes); API tokens are accepted on /api/v1/admin/** only."}
+            {op.scimBearer ? "Requires a SCIM provisioning token. An app API token or browser session is not accepted." : "No Ifora API credential required. Deployment access rules may still apply."}
           </p>
           {op.params.length > 0 && (
             <div><h4 className="mb-1 text-sm font-semibold">Parameters</h4>
@@ -106,7 +108,7 @@ function Reference({ ops }: { ops: Operation[] }) {
       </nav>
       <div className="min-w-0">
         <Input aria-label="Search endpoints" placeholder="Search by path, method or summary" value={q} onChange={(e) => setQ(e.target.value)} className="mb-3" />
-        <p className="mb-2 text-xs text-muted-foreground" role="status">{shown.length} of {ops.length} endpoints</p>
+        <p className="mb-2 text-xs text-muted-foreground" role="status">{shown.length} of {ops.length} documented endpoints</p>
         <Card><CardContent className="p-0">
           {shown.length === 0 ? <p className="p-4 text-sm text-muted-foreground">No endpoints match.</p>
             : shown.map((o) => <OperationRow key={o.key} op={o} open={open === o.key} onToggle={() => setOpen(open === o.key ? null : o.key)} />)}
@@ -163,19 +165,17 @@ function GettingStarted() {
 }
 
 function Downloads({ spec, ops }: { spec: Spec; ops: Operation[] }) {
-  const collection = () => download("ifora-api.postman_collection.json", JSON.stringify(postmanCollection(spec, ops, API_URL), null, 2));
+  const collection = () => download("ifora-api.postman_collection.json", JSON.stringify(postmanCollection(spec, ops), null, 2));
   return (
     <div className="space-y-4">
       <Card><CardHeader><CardTitle>Postman collection</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
-        <p>Every endpoint, grouped by section, built from the live API so it is never out of date. Import it in Postman (File → Import), then set the <code>apiToken</code> collection variable. Session-only requests use Postman&apos;s cookie jar after you send <code>POST /api/v1/login</code>; copy the returned <code>csrf_token</code> into <code>csrfToken</code>.</p>
+        <p>Import this curated collection into Postman. Set <code>baseUrl</code> to your authorized Ifora origin and use a private <code>scimToken</code> value for the SCIM requests.</p>
         <Button onClick={collection} data-testid="download-postman"><Download className="mr-1 h-4 w-4" /> Download collection ({ops.length} requests)</Button>
       </CardContent></Card>
       <Card><CardHeader><CardTitle>OpenAPI document</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
-        <Code text={SPEC_URL} label="OpenAPI URL" />
+        <p>Download the versioned reference or <a className="underline" href={PUBLIC_DOCS}>read the public documentation</a>.</p>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => download("ifora-openapi.json", JSON.stringify(spec, null, 2))}><Download className="mr-1 h-4 w-4" /> Download openapi.json</Button>
-          <a href={`${API_URL}/docs`} target="_blank" rel="noreferrer"><Button variant="outline"><ExternalLink className="mr-1 h-4 w-4" /> Swagger UI</Button></a>
-          <a href={`${API_URL}/redoc`} target="_blank" rel="noreferrer"><Button variant="outline"><ExternalLink className="mr-1 h-4 w-4" /> ReDoc</Button></a>
         </div>
       </CardContent></Card>
     </div>
@@ -220,17 +220,17 @@ with Client("${API_URL}", token=os.environ["IFORA_API_TOKEN"]) as ifora:
 #   ifora.login("you@example.com", "…")`;
 
 function Sdks() {
-  const gen = (g: string, out: string) => `npx @openapitools/openapi-generator-cli generate -i ${SPEC_URL} -g ${g} -o ${out}`;
+  const gen = (g: string, out: string) => `npx @openapitools/openapi-generator-cli generate -i ifora-openapi.json -g ${g} -o ${out}`;
   return (
     <div className="space-y-4">
-      <Alert><AlertDescription>The Python SDK covers every endpoint and ships in the repository under sdk/python (it is not on PyPI). For other languages, generate a client from the live OpenAPI document, or start from the small TypeScript client below.</AlertDescription></Alert>
+      <Alert><AlertDescription>The existing Python SDK ships in the repository under sdk/python and is separate from this curated reference. Download the OpenAPI file from Postman & OpenAPI before generating a client for the documented endpoints.</AlertDescription></Alert>
       <Card><CardHeader><CardTitle>Generate a client</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
         <p>Uses <a className="underline" href="https://openapi-generator.tech" target="_blank" rel="noreferrer">OpenAPI Generator</a>; pick any of its generators.</p>
         <Code text={[gen("typescript-fetch", "./ifora-ts"), gen("python", "./ifora-py"), gen("java", "./ifora-java"), gen("go", "./ifora-go")].join("\n")} label="Generator commands" />
       </CardContent></Card>
       <Card><CardHeader><CardTitle>TypeScript</CardTitle></CardHeader><CardContent><Code text={TS_CLIENT} label="TypeScript client" /></CardContent></Card>
       <Card><CardHeader><CardTitle>Python SDK</CardTitle></CardHeader><CardContent className="space-y-3 text-sm">
-        <p>One method per endpoint, grouped by section (<code>ifora.users</code>, <code>ifora.groups</code>, <code>ifora.applications</code>…), with SCIM errors raised as <code>IForaError</code>. The package is generated from this API&apos;s OpenAPI document, so it never lags behind.</p>
+        <p>One method per endpoint, grouped by section (<code>ifora.users</code>, <code>ifora.groups</code>, <code>ifora.applications</code>…), with SCIM errors raised as <code>IForaError</code>. This package is separate from the curated public reference.</p>
         <Code text={PY_INSTALL} label="Install the Python SDK" />
         <Code text={PY_SDK} label="Python SDK example" />
       </CardContent></Card>
@@ -239,16 +239,7 @@ function Sdks() {
 }
 
 function Mcp() {
-  const cmd = `claude mcp add ifora \\\n  --env API_BASE_URL=${API_URL} \\\n  --env OPENAPI_SPEC_PATH=${SPEC_URL} \\\n  --env API_HEADERS="Authorization:Bearer $IFORA_API_TOKEN" \\\n  -- npx -y @ivotoby/openapi-mcp-server`;
-  const cfg = JSON.stringify({ mcpServers: { ifora: { command: "npx", args: ["-y", "@ivotoby/openapi-mcp-server"], env: { API_BASE_URL: API_URL, OPENAPI_SPEC_PATH: SPEC_URL, API_HEADERS: "Authorization:Bearer ${IFORA_API_TOKEN}" } } } }, null, 2);
-  return (
-    <div className="space-y-4">
-      <Alert><AlertDescription>Ifora does not ship its own MCP server. The API&apos;s OpenAPI document can be exposed as MCP tools by a generic OpenAPI-to-MCP bridge, so an AI assistant can call the admin API. The bridge below is a third-party package (<code>@ivotoby/openapi-mcp-server</code>); check its README for current options.</AlertDescription></Alert>
-      <Alert variant="destructive"><AlertDescription>Use a <b>read-only</b> API token with a short expiry, created for this purpose under <Link className="underline" href="/admin/administrators">Administrators &amp; API tokens</Link>. Anything the token can do, the assistant can do.</AlertDescription></Alert>
-      <Card><CardHeader><CardTitle>Claude Code</CardTitle></CardHeader><CardContent><Code text={cmd} label="Claude Code command" /></CardContent></Card>
-      <Card><CardHeader><CardTitle>Other MCP clients (JSON config)</CardTitle></CardHeader><CardContent><Code text={cfg} label="MCP JSON config" /></CardContent></Card>
-    </div>
-  );
+  return <Alert><AlertDescription>Ifora does not ship its own MCP server. The curated public reference is for protocol documentation and is not an admin or agent integration contract.</AlertDescription></Alert>;
 }
 
 export default function Developers() {
@@ -258,17 +249,18 @@ export default function Developers() {
   useEffect(() => {
     const fromHash = window.location.hash.slice(1) as Tab;
     if (TABS.some(([k]) => k === fromHash)) setTab(fromHash);
-    fetch(SPEC_URL).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))).then(setSpec).catch((e) => setError(`Could not load the API description (${e.message}).`));
+    fetch(SPEC_URL, { credentials: "omit" }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))).then(setSpec).catch((e) => setError(`Could not load the API description (${e.message}).`));
   }, []);
   const ops = useMemo(() => (spec ? operations(spec) : []), [spec]);
   const pick = (t: Tab) => { setTab(t); window.history.replaceState(null, "", `#${t}`); };
 
   return (
     <div>
-      <PageHeader title="Developers">{spec && <span className="text-sm text-muted-foreground">{spec.info.title} {spec.info.version} · {ops.length} endpoints</span>}</PageHeader>
+      <PageHeader title="Developers">{spec && <span className="text-sm text-muted-foreground">{spec.info.title} {spec.info.version} · {ops.length} documented endpoints</span>}</PageHeader>
       <div className="mb-4 flex flex-wrap gap-1 border-b pb-2" role="tablist" aria-label="Developer sections">
         {TABS.map(([k, label]) => <Button key={k} role="tab" aria-selected={tab === k} variant={tab === k ? "default" : "ghost"} size="sm" onClick={() => pick(k)}>{label}</Button>)}
       </div>
+      <p className="mb-4 text-sm text-muted-foreground"><a className="underline" href={PUBLIC_DOCS}>Public API documentation</a> · Curated discovery and read-only SCIM reference.</p>
       {error && <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert>}
       {tab === "start" && <GettingStarted />}
       {tab === "sdk" && <Sdks />}
