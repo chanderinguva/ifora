@@ -37,7 +37,7 @@ from backend.app.users.routes import UserCreate, _clean_attrs
 
 router = APIRouter(prefix="/admin/users/mixed-import", tags=["users-csv"])
 _STALE = "The approved preview is no longer current. Check the file again."
-_CREATE_ERROR = "A new user needs valid names and an exact email or username that is not in use."
+_CREATE_ERROR = "A new user needs valid names and both an explicit email and username that are not in use."
 _GROUP_ERROR = "Group additions are unavailable in mixed import. Use the separately reviewed group tools."
 _AUTOMATION_ERROR = "This change can trigger enabled automation and is unavailable in mixed import."
 _PLAN_TTL = 600
@@ -69,7 +69,7 @@ def _parse(csv: str):
 
 
 def _create_candidate(db: Session, row):
-    if row.get("id") or not (row.get("email") or row.get("username")):
+    if row.get("id") or not (row.get("email") and row.get("username")):
         return None
     # Check both supplied identifiers separately, even when the all-agree resolver had no result.
     source = {key: row[key] for key in ("email", "username") if row.get(key)}
@@ -80,10 +80,12 @@ def _create_candidate(db: Session, row):
         return None
     try:
         body = UserCreate(first_name=row.get("first_name", ""), last_name=row.get("last_name", ""),
-                          username=row.get("username") or None, email=row.get("email") or None, generate_password=True)
-        username = body.username or naming.generate_username(db, body.first_name, body.last_name)
-        email = str(body.email).lower() if body.email is not None else naming.email_for(username)
-        if not email or username in naming.RESERVED or db.query(User.id).filter(or_(
+                          username=source["username"], email=source["email"], generate_password=True)
+        username = body.username
+        email = str(body.email).lower()
+        if username is None or email != source["email"].lower() or username != source["username"].lower():
+            return None
+        if username in naming.RESERVED or db.query(User.id).filter(or_(
             func.lower(User.email) == email.lower(), func.lower(User.username) == username.lower(),
         )).first():
             return None
