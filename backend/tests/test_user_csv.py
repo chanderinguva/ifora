@@ -271,3 +271,60 @@ def test_csv_creation_keeps_import_id_if_summary_is_interrupted(admin, db, monke
     assert creation.event_metadata["source"] == "csv_import"
     assert UUID(creation.event_metadata["import_id"]).version == 4
     assert db.query(AuditEvent).filter_by(action="USERS_IMPORTED").count() == 0
+
+
+def test_existing_user_preview_proposes_changes_without_applying(admin, db):
+    from backend.app.groups.model import user_group_association
+
+    user = make_user(db, "existing@example.com", first_name="Old")
+    group = Group(name="Preview team")
+    db.add(group)
+    db.commit()
+    audit_count = db.query(AuditEvent).count()
+    memberships = db.query(user_group_association).count()
+    response = admin.post("/admin/users/update-preview", {"csv": f"id,first_name,last_name,groups\n{user.id},New,,Preview team\n"})
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert response.json() == {"total": 1, "results": [{"line": 2, "status": "proposed", "errors": [],
+                                                       "profile_changes": ["first_name"], "group_additions": ["Preview team"]}]}
+    assert "New" not in response.text and "Old" not in response.text
+    db.expire_all()
+    assert db.get(User, user.id).first_name == "Old"
+    assert db.query(user_group_association).count() == memberships
+    assert db.query(AuditEvent).count() == audit_count
+    assert admin.post("/admin/users/update-preview", {"csv": f"id,first_name\n{user.id},Old\n"}).json()["results"][0]["status"] == "unchanged"
+
+
+def test_existing_user_preview_rejects_conflicts_duplicate_rows_and_rule_fields(admin, db):
+    user = make_user(db, "existing@example.com")
+    other = make_user(db, "other@example.com")
+    text = f"id,email,department\n{user.id},other@example.com,\n{other.id},,Sales\n,,"  # blank rows are ignored
+    # Separately exercise repeated IDs and known unsupported attribute, without returning submitted identity values.
+    for value in [text, f"id,first_name\n{user.id},First\n{user.id},Second\n"]:
+        response = admin.post("/admin/users/update-preview", {"csv": value})
+        assert response.status_code == 200
+        assert [row["status"] for row in response.json()["results"]] == ["unavailable", "unavailable"]
+        assert "other@example.com" not in response.text and "Sales" not in response.text
+
+
+def test_existing_user_preview_preserves_import_role_restriction(super_admin, admin):
+    from tests.test_admin_roles import give
+
+    give(super_admin, admin, "help_desk_admin")
+    assert admin.post("/admin/users/update-preview", {"csv": "id,first_name\n1,New\n"}).status_code == 403
+
+
+
+def test_existing_user_preview_does_not_offer_role_groups(admin, db):
+    from backend.app.admin_roles.models import GroupAdminRole
+
+    user = make_user(db, "existing@example.com")
+    protected = Group(name="Protected preview team")
+    db.add(protected)
+    db.flush()
+    db.add(GroupAdminRole(group_id=protected.id, role="report_admin"))
+    db.commit()
+    response = admin.post("/admin/users/update-preview", {"csv": f"id,groups\n{user.id},Protected preview team\n"})
+    assert response.status_code == 200
+    assert response.json()["results"][0]["status"] == "unavailable"
+    assert response.json()["results"][0]["group_additions"] == []
+    assert "Protected preview team" not in response.text
