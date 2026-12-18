@@ -14,7 +14,7 @@ type Result = { key: string; page: Page<User> | null };
 export function GroupMemberPicker({ stagedAllowed = false, memberIds, onAdd }: {
   stagedAllowed?: boolean;
   memberIds: ReadonlySet<number>;
-  onAdd: (userId: number) => Promise<void>;
+  onAdd: (userId: number, status: Status) => Promise<void>;
 }) {
   const [mode, setMode] = useState<Status>("active");
   const status = stagedAllowed ? mode : "active";
@@ -52,7 +52,7 @@ export function GroupMemberPicker({ stagedAllowed = false, memberIds, onAdd }: {
     inFlightAdd.current = true;
     setAdding(true);
     try {
-      await onAdd(userId);
+      await onAdd(userId, status);
       setSelected("");
     } finally {
       inFlightAdd.current = false;
