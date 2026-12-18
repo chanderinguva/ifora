@@ -199,3 +199,22 @@ def test_mixed_apply_respects_normal_import_role_change(super_admin, admin, db):
     assert admin.post(PATH + "/preview", {"csv": csv}).status_code == 403
     assert admin.post(PATH + "/apply", {"csv": csv, "plan_id": result["plan_id"], "selected_lines": [2]}).status_code == 403
     assert db.query(AuditEvent).filter_by(action="USERS_MIXED_IMPORTED").count() == 0
+
+
+def test_mixed_create_requires_both_explicit_identity_values(admin, db, monkeypatch):
+    from backend.app.config import settings
+
+    monkeypatch.setattr(settings, "PRIMARY_EMAIL_DOMAIN", "fixture.example")
+    csv = ("email,username,first_name,last_name\n"
+           "only-mail@example.com,,Only,Email\n"
+           ",only.user,Only,Username\n"
+           "BOTH@EXAMPLE.COM,BOTh.Username,Both,Explicit\n")
+    result = preview(admin, csv)
+    assert [row["status"] for row in result["results"]] == ["unavailable", "unavailable", "create"]
+    error = "A new user needs valid names and both an explicit email and username that are not in use."
+    assert all(row["errors"] == [error] for row in result["results"][:2])
+    assert not any(value in str(result) for value in ("only-mail", "only.user", "BOTH@EXAMPLE.COM", "BOTh.Username"))
+    response = admin.post(PATH + "/apply", {"csv": csv, "plan_id": result["plan_id"], "selected_lines": [4], "allow_create": True})
+    assert response.status_code == 200, response.text
+    user = db.query(User).filter_by(email="both@example.com").one()
+    assert user.username == "both.username" and user.status == "staged"
