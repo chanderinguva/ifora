@@ -211,3 +211,23 @@ it("announces an asynchronous preview and the actual import result in the same l
     ["/admin/users/import", false],
   ]);
 });
+
+it.each([false, true])("distinguishes existing users from other create-preview problems (mixed=%s)", async (mixed) => {
+  render(<ImportPanel onClose={vi.fn()} onImported={vi.fn()} onError={vi.fn()} />);
+  await act(async () => { selectFile("fixture.csv", Promise.resolve("fixture CSV")); });
+  const row = { name: "Synthetic user", username: "", email: "", ok: false, created: false };
+  api.http.mockResolvedValueOnce({
+    dry_run: true, total: 2, valid: 0, invalid: 2, created: 0, outcome: "staged", plan_id: "fixture-plan",
+    results: [
+      { ...row, line: 2, errors: ["email: already in use (existing users are not changed by import)"] },
+      { ...row, line: 3, errors: [mixed ? "username: repeated in this file" : "username: already in use (existing users are not changed by import)"] },
+    ],
+  });
+  fireEvent.click(screen.getByTestId("csv-check"));
+  const result = await screen.findByTestId("csv-result");
+  expect(result).toHaveTextContent("Rows matching existing users are intentionally skipped");
+  expect(result).toHaveTextContent("Users > Export CSV and select Preview existing-user updates");
+  if (mixed) expect(result).toHaveTextContent("For the other rows with problems, fix them in the original CSV");
+  else expect(result).not.toHaveTextContent("fix them in the original CSV");
+  expect(screen.getByTestId("csv-import")).toBeDisabled();
+});

@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { http } from "@/lib/http";
+import { ApiError, http } from "@/lib/http";
 
 type PreviewRow = {
   line: number;
@@ -61,8 +61,12 @@ export function ExistingUserCsvPreview({ onClose }: { onClose: () => void }) {
     try {
       const result = await http<Preview>("/admin/users/update-preview", { method: "POST", body: { csv } });
       if (generation.current === current) setPreview(result);
-    } catch {
-      if (generation.current === current) setError("Could not generate a preview. Check the CSV headings and row limit, then try again.");
+    } catch (e) {
+      if (generation.current === current) {
+        setError(e instanceof ApiError && e.status === 422 && e.message === "A CSV with an exported id column and at least one row is required."
+          ? "This preview needs an exported id column and at least one data row. Start with Users > Export CSV and keep the id column unchanged."
+          : "Could not generate a preview. Check the CSV headings and row limit, then try again.");
+      }
     } finally {
       if (generation.current === current) {
         running.current = false;
@@ -78,9 +82,10 @@ export function ExistingUserCsvPreview({ onClose }: { onClose: () => void }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        This preview does not change users or group memberships. Use the existing user <code>id</code> in each row.
-        Optional columns: <code>first_name</code>, <code>last_name</code>, and <code>groups</code> (separate group names with semicolons).
-        The preview lists whether First name or Last name would change, not the values themselves. It shows only eligible regular-group additions. Blank fields leave current values unchanged. Up to 500 rows.
+        Start with <b>Users &gt; Export CSV</b>. Keep only the rows you want to preview (up to 500), leave <code>id</code> unchanged,
+        and keep only the optional edit columns you need:{" "}<code>first_name</code>, <code>last_name</code>, or <code>groups</code>.
+        In <code>groups</code>, list only the groups you want to add, separated by semicolons. Blank fields stay unchanged.
+        The preview shows which name fields would change and eligible regular-group additions. It does not apply anything.
       </p>
       <label className="flex flex-col gap-1 text-sm font-medium">
         Existing-user CSV file

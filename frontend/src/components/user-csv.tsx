@@ -11,6 +11,10 @@ import { API_URL } from "@/lib/api";
 import { ApiError, http, qs } from "@/lib/http";
 
 type Row = { line: number; name: string; username: string; email: string; ok: boolean; created: boolean; errors: string[] };
+const existingUserErrors = new Set([
+  "email: already in use (existing users are not changed by import)",
+  "username: already in use (existing users are not changed by import)",
+]);
 type Result = { dry_run: boolean; total: number; valid: number; invalid: number; created: number; results: Row[]; outcome: string; plan_id?: string };
 type Columns = { columns: { name: string; required: boolean; help: string }[]; ignored_on_import: string[]; max_rows: number; email_configured: boolean };
 
@@ -94,6 +98,7 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
     } finally { setBusy(false); }
   }
   const failed = result?.results.filter((r) => !r.ok) ?? [];
+  const existingRows = failed.filter((row) => row.errors.some((error) => existingUserErrors.has(error))).length;
   return (
     <Card className="mb-6" data-testid="import-panel">
       <CardHeader>
@@ -137,8 +142,13 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
               {!result.dry_run && ` (${result.outcome})`}
             </p>
             {result.dry_run && <p className="text-sm text-muted-foreground">No users have been created yet.</p>}
-            {result.dry_run && failed.length > 0 && (
-              <p className="text-sm text-muted-foreground">To include the rows listed below, fix them in the original CSV, choose the updated file, then select <b>Check file</b> again.</p>
+            {result.dry_run && existingRows > 0 && (
+              <p className="text-sm text-muted-foreground">
+                Rows matching existing users are intentionally skipped. To review updates for those users, start with <b>Users &gt; Export CSV</b> and select <b>Preview existing-user updates</b>.
+              </p>
+            )}
+            {result.dry_run && failed.length > existingRows && (
+              <p className="text-sm text-muted-foreground">{existingRows > 0 ? "For the other rows with problems," : "To include the rows listed below,"} fix them in the original CSV, choose the updated file, then select <b>Check file</b> again.</p>
             )}
             {!result.dry_run && result.created > 0 && failed.length > 0 && (
               <p className="text-sm text-muted-foreground">To retry, put only the rows listed below in a new CSV, fix their problems, then select <b>Check file</b>.</p>
