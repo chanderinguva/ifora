@@ -8,17 +8,21 @@ group guards, audit) applies. New accounts are invited by email, or left staged 
 import hashlib
 import hmac
 import json
+import re
+from collections import Counter
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from backend.app import mailer
-from backend.app.admin_roles.resolve import role_group_ids
+from backend.app.admin_roles import permissions
+from backend.app.admin_roles.models import AdminRoleAssignment, GroupAdminRole
+from backend.app.admin_roles.resolve import role_group_ids, roles_of
 from backend.app.audit.model import AuditAction, AuditEvent
 from backend.app.audit.service import record
 from backend.app.auth.deps import require_admin
@@ -180,6 +184,85 @@ def _check_apply(db: Session, body: ImportBody, digest: str, email_configured: b
     if not body.allow_repeat and db.query(AuditEvent.id).filter(AuditEvent.action == AuditAction.USERS_IMPORTED.value,
                                                                  AuditEvent.event_metadata["sha256"].astext == digest).first():
         raise HTTPException(status_code=409, detail="This exact file was already imported. Importing it again would create duplicates for rows without a username or email.")
+
+
+class UpdatePreviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    csv: str = Field(..., max_length=csvio.MAX_BYTES)
+
+
+_UPDATE_NAMES = ("first_name", "last_name")  # Both group-rule validators forbid these fields.
+_UPDATE_REFERENCE = {"id", "email", "username", *csvio.READ_ONLY}
+_UNAVAILABLE = "Cannot preview this row. Check the exported user ID and the fields or groups provided."
+
+
+def _preview_target_id(raw: str) -> int | None:
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", raw):
+        return None
+    value = int(raw)
+    return value if value <= 2_147_483_647 else None
+
+
+@router.post("/update-preview")
+def preview_existing_users(
+    body: UpdatePreviewBody, response: Response, db: Session = Depends(get_db), actor: User = Depends(require_admin),
+):
+    """Read-only preview: no plan token and no path to apply the proposed changes."""
+    # Reuse the import permission, including route-specific role exclusions.
+    actor_roles = roles_of(db, actor.id) if not actor.is_super_admin else []
+    if not actor.is_super_admin and not permissions.allowed(actor_roles, "POST", "/admin/users/import"):
+        raise HTTPException(status_code=403, detail="Your administrator role does not allow this")
+    try:
+        headers, rows = csvio.read(body.csv)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Could not read the CSV. Check its format and row limit.") from exc
+    if "id" not in headers or not rows:
+        raise HTTPException(status_code=422, detail="A CSV with an exported id column and at least one row is required.")
+    response.headers["Cache-Control"] = "no-store"
+
+    ids = [_preview_target_id(row.get("id", "")) for row in rows]
+    frequencies = Counter(ids)
+    targets = {u.id: u for u in db.query(User).filter(User.id.in_([i for i in ids if i is not None])).all()}
+    membership = user_group_association.c
+    delegated = {uid for (uid,) in db.query(AdminRoleAssignment.user_id).filter(AdminRoleAssignment.user_id.in_(targets))}
+    delegated.update(uid for (uid,) in db.query(membership.user_id)
+                     .join(GroupAdminRole, GroupAdminRole.group_id == membership.group_id)
+                     .filter(membership.user_id.in_(targets)))
+    row_groups = [list(dict.fromkeys(_group_names(row))) for row in rows]
+    names = {name for requested in row_groups if len(requested) <= 20 for name in requested}
+    groups = {}
+    if names and (actor.is_super_admin or permissions.allowed(actor_roles, "POST", "/admin/groups/{group_id}/members")):
+        groups = {g.name: g for g in db.query(Group).filter(Group.name.in_(names)).all()}
+    protected = set(role_group_ids(db, (g.id for g in groups.values())))
+    eligible = {name for name, group in groups.items() if not group.is_system_group and group.id not in protected}
+    memberships = {}
+    if eligible and targets:
+        table = user_group_association.c
+        for user_id, group_id in db.query(table.user_id, table.group_id).filter(
+            table.user_id.in_(targets), table.group_id.in_([groups[name].id for name in eligible]),
+        ):
+            memberships.setdefault(user_id, set()).add(group_id)
+
+    unsupported = set(headers) - _UPDATE_REFERENCE - {*_UPDATE_NAMES, csvio.GROUPS}
+    results = []
+    for row, target_id, requested_groups in zip(rows, ids, row_groups):
+        target = targets.get(target_id)
+        desired = {key: row[key] for key in _UPDATE_NAMES if row.get(key)}
+        matches = target is not None and all(
+            not row.get(key) or row[key].casefold() == (getattr(target, key) or "").casefold()
+            for key in ("email", "username")
+        )
+        if (not matches or frequencies[target_id] != 1 or target.is_admin or target.is_super_admin or target_id in delegated
+                or any(row.get(key) for key in unsupported) or any(len(value) > 100 for value in desired.values())
+                or len(requested_groups) > 20 or any(name not in eligible for name in requested_groups)):
+            results.append({"line": row["_line"], "status": "unavailable", "errors": [_UNAVAILABLE],
+                            "profile_changes": [], "group_additions": []})
+            continue
+        changed = [key for key, value in desired.items() if getattr(target, key) != value]
+        additions = [name for name in requested_groups if groups[name].id not in memberships.get(target_id, set())]
+        results.append({"line": row["_line"], "status": "proposed" if changed or additions else "unchanged",
+                        "errors": [], "profile_changes": changed, "group_additions": additions})
+    return {"total": len(results), "results": results}
 
 
 @router.post("/import")

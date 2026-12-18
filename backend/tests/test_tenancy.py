@@ -242,3 +242,24 @@ def test_directory_import_report_is_tenant_scoped(db, tenant_b, super_admin):
     assert response.status_code == 200
     assert response.json()["total"] == 1
     assert [item["id"] for item in response.json()["items"]] == [local.id]
+
+
+def test_existing_user_preview_resolves_existing_membership_in_same_tenant(db, tenant_b, super_admin):
+    user = make_user(db, "local@example.com")
+    group_id = super_admin.post("/admin/groups", {"name": "Preview team"}).json()["id"]
+    other = b_session(tenant_b)
+    try:
+        other_user = make_user(other, "other@example.com")
+        other.add(Group(name="Preview team"))
+        other.commit()
+        other_id = other_user.id
+    finally:
+        other.close()
+    path = "/admin/users/update-preview"
+    body = {"csv": f"id,groups\n{user.id},Preview team\n{other_id},Preview team\n"}
+    result = super_admin.post(path, body).json()["results"]
+    assert [row["status"] for row in result] == ["proposed", "unavailable"]
+    assert result[0]["group_additions"] == ["Preview team"]
+    assert super_admin.post(f"/admin/groups/{group_id}/members", {"user_id": user.id}).status_code in (200, 201)
+    result = super_admin.post(path, body).json()["results"]
+    assert [row["status"] for row in result] == ["unchanged", "unavailable"]

@@ -5,6 +5,7 @@ import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ExistingUserCsvPreview } from "@/components/existing-user-csv-preview";
 import { Badge, td, th } from "@/components/bits";
 import { API_URL } from "@/lib/api";
 import { ApiError, http, qs } from "@/lib/http";
@@ -37,6 +38,7 @@ export function UserCsvButtons({ q, status, onToggleImport, onError }: { q: stri
 
 export function ImportPanel({ onClose, onImported, onError }: { onClose: () => void; onImported: () => void; onError: (m: string) => void }) {
   const template = () => download("/admin/users/import-template.csv", "users-import-template.csv").catch((e) => onError(e.message));
+  const [mode, setMode] = useState<"create" | "preview">("create");
   const [cols, setCols] = useState<Columns | null>(null);
   const [text, setText] = useState("");
   const [fileName, setFileName] = useState("");
@@ -94,8 +96,14 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
   const failed = result?.results.filter((r) => !r.ok) ?? [];
   return (
     <Card className="mb-6" data-testid="import-panel">
-      <CardHeader><CardTitle>Import users from CSV</CardTitle></CardHeader>
-      <CardContent className="space-y-3">
+      <CardHeader>
+        <CardTitle>Import users from CSV</CardTitle>
+        <div className="flex flex-wrap gap-2 pt-2" role="group" aria-label="CSV mode">
+          <Button type="button" size="sm" variant={mode === "create" ? "default" : "outline"} aria-pressed={mode === "create"} disabled={busy} onClick={() => setMode("create")}>Create new users</Button>
+          <Button type="button" size="sm" variant={mode === "preview" ? "default" : "outline"} aria-pressed={mode === "preview"} disabled={busy} onClick={() => setMode("preview")}>Preview existing-user updates</Button>
+        </div>
+      </CardHeader>
+      <CardContent hidden={mode !== "create"} className="space-y-3">
         <p className="text-sm text-muted-foreground">
           Required columns: first_name, last_name. Leave username and email empty to generate them from the naming convention. Existing users are never changed, and passwords and administrator rights cannot be imported.
           Up to {cols?.max_rows ?? 500} rows. <button type="button" className="underline underline-offset-4" onClick={template} data-testid="download-template">Download the template</button>.
@@ -144,6 +152,7 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
           </div>
         )}
       </CardContent>
+      {mode === "preview" && <CardContent><ExistingUserCsvPreview onClose={onClose} /></CardContent>}
     </Card>
   );
 }
