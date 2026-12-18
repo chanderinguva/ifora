@@ -8,22 +8,26 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge, PageHeader, fieldClass, td, th } from "@/components/bits";
+import { Badge, PageHeader, td, th } from "@/components/bits";
 import { useDirty } from "@/lib/use-dirty";
 import { SaveButton } from "@/components/save-button";
 import { GroupMetadataFields, metaBody, metaFromGroup, type Meta } from "@/components/group-metadata";
 import { GroupRolesCard } from "@/components/group-roles-card";
-import { http, qs, type Page } from "@/lib/http";
-import type { Group, User } from "@/lib/types";
+import { GroupMemberPicker } from "@/components/group-member-picker";
+import { ApiError, http } from "@/lib/http";
+import type { Group } from "@/lib/types";
 
 export default function GroupDetail() {
   const { id } = useParams<{ id: string }>();
+  return <GroupDetailContent key={id} id={id} />;
+}
+
+function GroupDetailContent({ id }: { id: string }) {
   const router = useRouter();
   const [group, setGroup] = useState<Group | null>(null);
   const [form, setForm] = useState({ name: "", description: "" });
   const [meta, setMeta] = useState<Meta | null>(null);
-  const [candidates, setCandidates] = useState<User[]>([]);
-  const [pick, setPick] = useState("");
+  const [refreshingEligibility, setRefreshingEligibility] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const { dirty, markClean } = useDirty({ form, meta }, group !== null && meta !== null);
@@ -35,8 +39,10 @@ export default function GroupDetail() {
   }, [markClean]);
 
   useEffect(() => {
-    http<Group>(`/admin/groups/${id}`).then(apply).catch((e) => setMsg({ ok: false, text: e.message }));
-    http<Page<User>>(`/admin/users${qs({ count: 100, status: "active" })}`).then((p) => setCandidates(p.Resources)).catch(() => {});
+    let current = true;
+    http<Group>(`/admin/groups/${id}`).then((value) => { if (current) apply(value); })
+      .catch((e) => { if (current) setMsg({ ok: false, text: e.message }); });
+    return () => { current = false; };
   }, [id, apply]);
 
   async function run(fn: () => Promise<unknown>, ok: string) {
@@ -49,10 +55,34 @@ export default function GroupDetail() {
     }
   }
 
-  if (!group) return <div className="text-sm text-muted-foreground">{msg ? msg.text : "Loading…"}</div>;
+  if (!group || String(group.id) !== id) return <div className="text-sm text-muted-foreground">{msg ? msg.text : "Loading…"}</div>;
 
   const memberIds = new Set((group.members ?? []).map((m) => m.id));
-  const available = candidates.filter((u) => !memberIds.has(u.id));
+  const stagedAllowed = !group.is_system_group && group.staged_member_picker_eligible === true && !refreshingEligibility;
+  async function addMember(userId: number, status: "active" | "staged") {
+    if (status === "staged" && !stagedAllowed) return;
+    await run(async () => {
+      try {
+        apply(await http<Group>(`/admin/groups/${id}/members`, {
+          method: "POST",
+          body: { user_id: userId, ...(status === "staged" ? { staged_picker: true } : {}) },
+        }));
+      } catch (error) {
+        if (status !== "staged" || !(error instanceof ApiError) || ![403, 409].includes(error.status)) throw error;
+        setRefreshingEligibility(true);
+        setGroup((current) => current && String(current.id) === id ? { ...current, staged_member_picker_eligible: false } : current);
+        try {
+          const refreshed = await http<Group>(`/admin/groups/${id}`);
+          setGroup((current) => current && String(current.id) === id ? refreshed : current);
+        } catch {
+          // Keep the staged picker closed if the server cannot confirm eligibility.
+        } finally {
+          setRefreshingEligibility(false);
+        }
+        throw new Error("The staged user was not added. Review current membership and group eligibility before trying again.");
+      }
+    }, "Member added");
+  }
 
   return (
     <div className="max-w-3xl">
@@ -87,17 +117,9 @@ export default function GroupDetail() {
       <Card className="mb-6">
         <CardHeader><CardTitle>Members ({group.members?.length ?? 0})</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex gap-2">
-            <select aria-label="User to add" className={fieldClass} value={pick} onChange={(e) => setPick(e.target.value)}>
-              <option value="">Select a user to add…</option>
-              {available.map((u) => (
-                <option key={u.id} value={u.id}>{u.first_name} {u.last_name} ({u.email})</option>
-              ))}
-            </select>
-            <Button disabled={!pick} onClick={() => run(async () => { apply(await http<Group>(`/admin/groups/${id}/members`, { method: "POST", body: { user_id: Number(pick) } })); setPick(""); }, "Member added")}>
-              Add
-            </Button>
-          </div>
+          {refreshingEligibility ? <p role="status" className="text-sm text-muted-foreground">Refreshing group membership…</p> : (
+            <GroupMemberPicker key={String(stagedAllowed)} stagedAllowed={stagedAllowed} memberIds={memberIds} onAdd={addMember} />
+          )}
           <table className="w-full" data-testid="members-table">
             <thead className="border-b"><tr><th className={th}>Name</th><th className={th}>Email</th><th className={th}></th></tr></thead>
             <tbody>

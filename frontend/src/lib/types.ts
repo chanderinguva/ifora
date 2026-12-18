@@ -30,6 +30,8 @@ export type Group = {
   name: string;
   description: string | null;
   is_system_group: boolean;
+  /** True only when the server currently permits the regular-group staged picker. */
+  staged_member_picker_eligible?: boolean;
   type: string;
   owner_user_id: number | null;
   sensitivity: string | null;
