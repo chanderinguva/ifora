@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from backend.app import mailer
 from backend.app.admin_roles import permissions
+from backend.app.admin_roles.models import AdminRoleAssignment, GroupAdminRole
 from backend.app.admin_roles.resolve import role_group_ids, roles_of
 from backend.app.audit.model import AuditAction, AuditEvent
 from backend.app.audit.service import record
@@ -208,7 +209,8 @@ def preview_existing_users(
 ):
     """Read-only preview: no plan token and no path to apply the proposed changes."""
     # Reuse the import permission, including route-specific role exclusions.
-    if not actor.is_super_admin and not permissions.allowed(roles_of(db, actor.id), "POST", "/admin/users/import"):
+    actor_roles = roles_of(db, actor.id) if not actor.is_super_admin else []
+    if not actor.is_super_admin and not permissions.allowed(actor_roles, "POST", "/admin/users/import"):
         raise HTTPException(status_code=403, detail="Your administrator role does not allow this")
     try:
         headers, rows = csvio.read(body.csv)
@@ -221,9 +223,15 @@ def preview_existing_users(
     ids = [_preview_target_id(row.get("id", "")) for row in rows]
     frequencies = Counter(ids)
     targets = {u.id: u for u in db.query(User).filter(User.id.in_([i for i in ids if i is not None])).all()}
-    names = {name for row in rows for name in _group_names(row)}
+    membership = user_group_association.c
+    delegated = {uid for (uid,) in db.query(AdminRoleAssignment.user_id).filter(AdminRoleAssignment.user_id.in_(targets))}
+    delegated.update(uid for (uid,) in db.query(membership.user_id)
+                     .join(GroupAdminRole, GroupAdminRole.group_id == membership.group_id)
+                     .filter(membership.user_id.in_(targets)))
+    row_groups = [list(dict.fromkeys(_group_names(row))) for row in rows]
+    names = {name for requested in row_groups if len(requested) <= 20 for name in requested}
     groups = {}
-    if names and permissions.has_access(db, actor, "groups"):
+    if names and (actor.is_super_admin or permissions.allowed(actor_roles, "POST", "/admin/groups/{group_id}/members")):
         groups = {g.name: g for g in db.query(Group).filter(Group.name.in_(names)).all()}
     protected = set(role_group_ids(db, (g.id for g in groups.values())))
     eligible = {name for name, group in groups.items() if not group.is_system_group and group.id not in protected}
@@ -237,15 +245,14 @@ def preview_existing_users(
 
     unsupported = set(headers) - _UPDATE_REFERENCE - {*_UPDATE_NAMES, csvio.GROUPS}
     results = []
-    for row, target_id in zip(rows, ids):
+    for row, target_id, requested_groups in zip(rows, ids, row_groups):
         target = targets.get(target_id)
         desired = {key: row[key] for key in _UPDATE_NAMES if row.get(key)}
-        requested_groups = list(dict.fromkeys(_group_names(row)))
         matches = target is not None and all(
             not row.get(key) or row[key].casefold() == (getattr(target, key) or "").casefold()
             for key in ("email", "username")
         )
-        if (not matches or frequencies[target_id] != 1 or target.is_admin or target.is_super_admin
+        if (not matches or frequencies[target_id] != 1 or target.is_admin or target.is_super_admin or target_id in delegated
                 or any(row.get(key) for key in unsupported) or any(len(value) > 100 for value in desired.values())
                 or len(requested_groups) > 20 or any(name not in eligible for name in requested_groups)):
             results.append({"line": row["_line"], "status": "unavailable", "errors": [_UNAVAILABLE],

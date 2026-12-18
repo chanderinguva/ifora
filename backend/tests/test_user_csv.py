@@ -328,3 +328,22 @@ def test_existing_user_preview_does_not_offer_role_groups(admin, db):
     assert response.json()["results"][0]["status"] == "unavailable"
     assert response.json()["results"][0]["group_additions"] == []
     assert "Protected preview team" not in response.text
+
+
+def test_existing_user_preview_handles_oversized_group_row_and_delegated_target(admin, db):
+    from backend.app.admin_roles.models import AdminRoleAssignment
+
+    oversized = make_user(db, "oversized@example.com")
+    delegated = make_user(db, "delegated@example.com")
+    ordinary = make_user(db, "ordinary@example.com")
+    assert not delegated.is_admin
+    group = Group(name="Preview team")
+    db.add_all([group, AdminRoleAssignment(user_id=delegated.id, role="report_admin")])
+    db.commit()
+    too_many = ";".join(f"Group {index}" for index in range(21))
+    text = f"id,first_name,groups\n{oversized.id},Name,{too_many}\n{delegated.id},Name,\n{ordinary.id},,Preview team\n"
+    response = admin.post("/admin/users/update-preview", {"csv": text})
+    assert response.status_code == 200
+    rows = response.json()["results"]
+    assert [row["status"] for row in rows] == ["unavailable", "unavailable", "proposed"]
+    assert rows[2]["group_additions"] == ["Preview team"]
