@@ -520,6 +520,9 @@ def test_deactivation_revokes_sessions_and_blocks_login_and_delete_is_soft(scim,
     events = [e for e in db.query(AuditEvent).order_by(AuditEvent.id) if e.action.startswith("SCIM_USER")]
     assert [event.action for event in events] == ["SCIM_USER_DEACTIVATED", "SCIM_USER_ACTIVATED"]
     assert events[0].event_metadata == {"via": "delete", "from": "active", "to": "deprovisioned", "source": "scim"}
+    assert events[1].event_metadata == {
+        "changed": ["active"], "from": "deprovisioned", "to": "active", "source": "scim",
+    }
     token_id = str(db.query(ScimToken.id).one().id)
     for event in events:
         assert (event.actor_type, event.actor_id) == ("scim_token", token_id)
