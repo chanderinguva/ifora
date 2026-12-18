@@ -347,3 +347,57 @@ def test_existing_user_preview_handles_oversized_group_row_and_delegated_target(
     rows = response.json()["results"]
     assert [row["status"] for row in rows] == ["unavailable", "unavailable", "proposed"]
     assert rows[2]["group_additions"] == ["Preview team"]
+
+
+def test_existing_preview_accepts_either_identifier_without_returning_values(admin, db):
+    user = make_user(db, "fixture.preview@example.test", username="fixture.preview", first_name="Original")
+    audit = db.query(AuditEvent).count()
+    for csv_text in [
+        "email,first_name\nFIXTURE.PREVIEW@example.test,Proposed",
+        "username,first_name\nFIXTURE.PREVIEW,Proposed",
+        f"id,email,username,first_name\n{user.id},fixture.preview@example.test,fixture.preview,Proposed",
+    ]:
+        response = admin.post("/admin/users/update-preview", {"csv": csv_text})
+        assert response.status_code == 200
+        assert response.json() == {"total": 1, "results": [{
+            "line": 2, "status": "proposed", "errors": [], "profile_changes": ["first_name"], "group_additions": [],
+        }]}
+        assert all(value not in response.text for value in ("fixture.preview", "Original", "Proposed"))
+    db.expire_all()
+    assert db.get(User, user.id).first_name == "Original"
+    assert db.query(AuditEvent).count() == audit
+
+
+def test_existing_preview_requires_agreement_and_rejects_alias_duplicate_rows(admin, db):
+    user = make_user(db, "fixture.preview@example.test", username="fixture.preview")
+    distinct = make_user(db, "fixture.other@example.test", username="fixture.other")
+    for text in (
+        f"id,email,username,first_name\n{distinct.id},{user.email},,New",
+        f"id,email,username,first_name\nnot-an-id,{user.email},,New",
+        f"id,email,username,first_name\n,{user.email},fixture.other,New",
+        f"id,email,username,first_name\n,{user.email},unknown,New",
+        "id,email,username,first_name\n,,,New",
+        f"id,email,username,first_name\n{user.id},,,New\n,,{user.username},New",
+    ):
+        response = admin.post("/admin/users/update-preview", {"csv": text})
+        assert response.status_code == 200
+        for row in response.json()["results"]:
+            assert row["status"] == "unavailable"
+            assert row["profile_changes"] == row["group_additions"] == []
+    missing = admin.post("/admin/users/update-preview", {"csv": "first_name\nNew"})
+    assert missing.status_code == 422
+    assert missing.json()["detail"] == "A CSV with an id, email, or username column and at least one row is required."
+
+
+def test_existing_preview_rejects_ambiguous_case_normalized_username_even_with_valid_id(admin, db):
+    a = make_user(db, "one.preview@example.test", username="Fixture.Collision")
+    make_user(db, "two.preview@example.test", username="fixture.collision")
+    response = admin.post("/admin/users/update-preview", {
+        "csv": f"id,username,first_name\n{a.id},FIXTURE.COLLISION,New",
+    })
+    assert response.status_code == 200
+    assert response.json()["results"][0] == {
+        "line": 2, "status": "unavailable",
+        "errors": ["Cannot preview this row. Check the user identifiers and the fields or groups provided."],
+        "profile_changes": [], "group_additions": [],
+    }
