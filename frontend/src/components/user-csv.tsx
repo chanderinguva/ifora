@@ -116,6 +116,11 @@ export function ImportPanel({ onClose, onImported, onError }: { onClose: () => v
           </Button>
           <Button variant="ghost" onClick={onClose}>Close</Button>
         </div>
+        <div role="status" aria-atomic="true" className="sr-only">
+          {result && (result.dry_run
+            ? `CSV preview ready. ${result.valid} eligible, ${result.invalid} to skip. No users have been created yet.`
+            : `CSV import result. ${result.created} created, ${result.invalid} with problems.`)}
+        </div>
         {result && (
           <div data-testid="csv-result" className="space-y-2">
             <p className="text-sm">
