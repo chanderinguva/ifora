@@ -249,7 +249,7 @@ export default function Developers() {
   useEffect(() => {
     const fromHash = window.location.hash.slice(1) as Tab;
     if (TABS.some(([k]) => k === fromHash)) setTab(fromHash);
-    fetch(SPEC_URL, { credentials: "omit" }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))).then(setSpec).catch((e) => setError(`Could not load the API description (${e.message}).`));
+    fetch(SPEC_URL, { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))).then(setSpec).catch((e) => setError(`Could not load the API description (${e.message}).`));
   }, []);
   const ops = useMemo(() => (spec ? operations(spec) : []), [spec]);
   const pick = (t: Tab) => { setTab(t); window.history.replaceState(null, "", `#${t}`); };

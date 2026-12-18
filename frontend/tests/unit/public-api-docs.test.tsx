@@ -53,6 +53,6 @@ it("renders the curated reference from a credential-free local request and offer
   fireEvent.click(screen.getByRole("button", { name: "Download openapi.json" }));
   expect(filenames).toEqual(["ifora-api.postman_collection.json", "ifora-openapi.json"]);
   expect(createObjectURL).toHaveBeenCalledTimes(2);
-  expect(fetchSpec).toHaveBeenCalledExactlyOnceWith("/developer-api/v1/openapi.json", { credentials: "omit" });
+  expect(fetchSpec).toHaveBeenCalledExactlyOnceWith("/developer-api/v1/openapi.json", { credentials: "same-origin" });
   expect(screen.queryByText(/Swagger UI|ReDoc/)).not.toBeInTheDocument();
 });
