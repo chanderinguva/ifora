@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ImportPanel } from "@/components/user-csv";
 import { ApiError } from "@/lib/http";
@@ -172,4 +173,41 @@ it("clears the file selection on full success but keeps the import receipt", asy
   expect(screen.queryByTestId("csv-result")).not.toBeInTheDocument();
   expect(screen.getByTestId("csv-check")).toBeEnabled();
   expect(screen.getByTestId("csv-import")).toBeDisabled();
+});
+
+it("announces an asynchronous preview and the actual import result in the same live region", async () => {
+  const user = userEvent.setup();
+  const onImported = vi.fn();
+  render(<ImportPanel onClose={vi.fn()} onImported={onImported} onError={vi.fn()} />);
+  const status = screen.getByRole("status");
+  expect(status).toHaveAttribute("aria-atomic", "true");
+  expect(status).toBeEmptyDOMElement();
+
+  await act(async () => { selectFile("private.csv", Promise.resolve("fixture CSV")); });
+  const preview = {
+    dry_run: true, total: 3, valid: 2, invalid: 1, created: 0, results: [],
+    outcome: "staged", plan_id: "current-preview",
+  };
+  let resolvePreview!: (p: typeof preview) => void;
+  api.http.mockReturnValueOnce(new Promise<typeof preview>((resolve) => { resolvePreview = resolve; }));
+  screen.getByRole("button", { name: "Check file" }).focus();
+  await user.keyboard("{Enter}");
+  expect(status).toBeEmptyDOMElement();
+  await act(async () => { resolvePreview(preview); });
+  expect(screen.getByRole("status")).toBe(status);
+  expect(status).toHaveTextContent("CSV preview ready. 2 eligible, 1 to skip. No users have been created yet.");
+  expect(onImported).not.toHaveBeenCalled();
+
+  api.http.mockResolvedValueOnce({ ...preview, dry_run: false, created: 1, invalid: 2 });
+  screen.getByRole("button", { name: "Import 2 users" }).focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("status")).toBe(status);
+  expect(status).toHaveTextContent("CSV import result. 1 created, 2 with problems.");
+  expect(status).not.toHaveTextContent("private.csv");
+  expect(onImported).toHaveBeenCalledTimes(1);
+  expect(api.http.mock.calls.map(([path, options]) => [path, options?.body?.dry_run])).toEqual([
+    ["/admin/users/import-columns", undefined],
+    ["/admin/users/import", true],
+    ["/admin/users/import", false],
+  ]);
 });
