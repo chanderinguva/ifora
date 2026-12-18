@@ -63,9 +63,14 @@ export function ExistingUserCsvPreview({ onClose }: { onClose: () => void }) {
       if (generation.current === current) setPreview(result);
     } catch (e) {
       if (generation.current === current) {
-        setError(e instanceof ApiError && e.status === 422 && e.message === "A CSV with an exported id column and at least one row is required."
-          ? "This preview needs an exported id column and at least one data row. Start with Users > Export CSV and keep the id column unchanged."
-          : "Could not generate a preview. Check the CSV headings and row limit, then try again.");
+        const detail = e instanceof ApiError && e.status === 422 ? e.message : "";
+        if (detail === "A CSV with an id, email, or username column and at least one row is required.") {
+          setError("Include an id, email, or username column and at least one data row. You can also start with Users > Export CSV.");
+        } else if (detail === "A CSV with an exported id column and at least one row is required.") {
+          setError("This server needs an exported id column and at least one data row. Start with Users > Export CSV and keep the id column unchanged.");
+        } else {
+          setError("Could not generate a preview. Check the CSV headings and row limit, then try again.");
+        }
       }
     } finally {
       if (generation.current === current) {
@@ -82,8 +87,9 @@ export function ExistingUserCsvPreview({ onClose }: { onClose: () => void }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        Start with <b>Users &gt; Export CSV</b>. Keep only the rows you want to preview (up to 500), leave <code>id</code> unchanged,
-        and keep only the optional edit columns you need:{" "}<code>first_name</code>, <code>last_name</code>, or <code>groups</code>.
+        Include <code>id</code>, <code>email</code>, or <code>username</code> for each existing user. You can use your own CSV or start with <b>Users &gt; Export CSV</b>.
+        If you include more than one identifier, they must all match the same user. Rows with mismatching identifiers are skipped.
+        Keep only the rows you want to preview (up to 500) and the edit columns you need:{" "}<code>first_name</code>, <code>last_name</code>, or <code>groups</code>.
         In <code>groups</code>, list only the groups you want to add, separated by semicolons. Blank fields stay unchanged.
         The preview shows which name fields would change and eligible regular-group additions. It does not apply anything.
       </p>

@@ -61,7 +61,7 @@ it("keeps create-only default, preserves its draft and never previews merely by 
 it("explicitly posts only the CSV to the preview endpoint and displays safe field labels without apply", async () => {
   const onImported = mount();
   enablePreview();
-  const csv = "id,first_name,groups\n1,Example,Design";
+  const csv = "email,first_name,groups\nfixture@example.test,Example,Design";
   await act(async () => { chooseFile(Promise.resolve(csv)); });
   expect(api.http.mock.calls).toEqual([["/admin/users/import-columns"]]);
   fireEvent.click(check());
@@ -127,12 +127,29 @@ it.each([
 ])("maps only the fixed missing exported id error (status %i)", async (status, detail, actionable) => {
   mount();
   enablePreview();
-  expect(screen.getByText(/Start with/, { selector: "p" })).toHaveTextContent("Users > Export CSV");
-  expect(screen.getByText(/Start with/, { selector: "p" })).toHaveTextContent("list only the groups you want to add");
+  expect(screen.getByText(/Include.*for each existing user/, { selector: "p" })).toHaveTextContent("Users > Export CSV");
+  expect(screen.getByText(/Include.*for each existing user/, { selector: "p" })).toHaveTextContent("list only the groups you want to add");
+  expect(screen.getByText(/Include.*for each existing user/, { selector: "p" })).toHaveTextContent("Rows with mismatching identifiers are skipped.");
   await act(async () => { chooseFile(Promise.resolve("new user fixture")); });
   api.http.mockRejectedValueOnce(new ApiError(status, detail));
   fireEvent.click(check());
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent(actionable ? "Start with Users > Export CSV and keep the id column unchanged" : "Could not generate a preview");
+  expect(alert).not.toHaveTextContent("Private fixture");
+});
+
+it.each([
+  [422, "A CSV with an id, email, or username column and at least one row is required.", true],
+  [400, "A CSV with an id, email, or username column and at least one row is required.", false],
+  [422, "A CSV with an id, email, or username column and at least one row is required. Private fixture", false],
+])("maps only the exact missing-identifier detail from the preview endpoint (status %i)", async (status, detail, actionable) => {
+  mount();
+  enablePreview();
+  await act(async () => { chooseFile(Promise.resolve("first_name\nSynthetic fixture")); });
+  expect(api.http).toHaveBeenCalledTimes(1);
+  api.http.mockRejectedValueOnce(new ApiError(status, detail));
+  fireEvent.click(check());
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(actionable ? "Include an id, email, or username column and at least one data row" : "Could not generate a preview");
   expect(alert).not.toHaveTextContent("Private fixture");
 });
