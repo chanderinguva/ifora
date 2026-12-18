@@ -253,6 +253,10 @@ def preview_existing_users(
         raise HTTPException(status_code=422, detail="A CSV with an id, email, or username column and at least one row is required.")
     response.headers["Cache-Control"] = "no-store"
 
+    return _existing_user_rows(db, headers, rows, actor, actor_roles)
+
+
+def _existing_user_rows(db: Session, headers, rows, actor: User, actor_roles):
     ids, targets = _preview_targets(db, rows)
     frequencies = Counter(ids)
     membership = user_group_association.c
