@@ -33,16 +33,19 @@ it("names filters in a dialog, writes only on valid submit, and preserves apply 
     expect(modal.getByRole("button", { name: "Save filter" })).toBeDisabled();
     fireEvent.click(modal.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("audit-save-filter")).toHaveFocus();
     expect(localStorage.getItem(key)).toBeNull();
 
     modal = open();
     fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+    expect(screen.getByTestId("audit-save-filter")).toHaveFocus();
     expect(localStorage.getItem(key)).toBeNull();
     modal = open();
     const input = modal.getByLabelText("Filter name");
     fireEvent.change(input, { target: { value: "  Login checks  " } });
     fireEvent.submit(input.closest("form")!);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("audit-save-filter")).toHaveFocus();
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ "Login checks": {
       q: "fixture", action: "", range: "any", target_type: "", target_id: "",
     } });
