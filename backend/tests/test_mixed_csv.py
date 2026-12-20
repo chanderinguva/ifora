@@ -1,11 +1,3 @@
-git: error: couldn't create cache file '/tmp/xcrun_db-Y4bdOfYq' (errno=Operation not permitted)
-2026-12-19 22:43:13.202 xcodebuild[99366:45889765]  DVTFilePathFSEvents: Failed to start fs event stream.
-2026-12-19 22:43:13.501 xcodebuild[99366:45889763] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
-git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
-git: error: couldn't create cache file '/tmp/xcrun_db-1h1HPvpB' (errno=Operation not permitted)
-2026-12-19 22:43:14.143 xcodebuild[99368:45889807]  DVTFilePathFSEvents: Failed to start fs event stream.
-2026-12-19 22:43:14.300 xcodebuild[99368:45889805] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
-8c3c36bea304ab3aa59b57a8fd211224b5f167af
 """Mixed apply is explicitly reviewed and uses only ordinary disposable test users."""
 
 from backend.app.audit.model import AuditEvent
