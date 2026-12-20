@@ -445,10 +445,24 @@ def test_permanent_error_fails_marks_the_link_audits_and_can_be_retried(db, admi
     run()
     (failed,) = tasks(db, app, "failed")
     assert "400" in failed.last_error and links(db, app)[0].state == "error"
-    assert "PROVISIONING_TASK_FAILED" in admin.get("/admin/audit?count=50").text
+    audit_path = "/admin/audit"
+    audit_params = {"action": "PROVISIONING_TASK_FAILED", "target_type": "provisioning_app", "target_id": app["id"]}
+    (failure_event,) = admin.get(audit_path, params=audit_params).json()["Resources"]
+    assert failure_event["actor_id"] is None and failure_event["actor_type"] is None
+    assert failure_event["metadata"]["resource"] == "user"
+    assert failure_event["metadata"]["user_id"] == failed.user_id == u["id"]
+    assert failure_event["metadata"]["error"] == failed.last_error[:200]
+    failed_id = failed.id
     assert super_admin.post(f"/admin/provisioning-apps/{app['id']}/tasks/{failed.id}/retry").status_code == 200
     run()
     assert remote.users["r1"]["title"] == "X" and links(db, app)[0].state == "synced"
+    task_path = f"/admin/provisioning-apps/{app['id']}/tasks"
+    succeeded = admin.get(task_path, params={"status": "succeeded"}).json()["items"]
+    (recovered,) = [task for task in succeeded if task["id"] == failed_id]
+    assert recovered["user_id"] == u["id"] and recovered["result"] == "updated"
+    assert recovered["last_error"] is None and recovered["finished_at"] is not None
+    assert admin.get(task_path, params={"status": "failed"}).json()["items"] == []
+    assert admin.get(audit_path, params=audit_params).json()["Resources"] == [failure_event]
 
 
 def test_exhausted_retries_are_visible_and_can_recover(admin, super_admin, remote, monkeypatch):
