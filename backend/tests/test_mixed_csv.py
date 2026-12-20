@@ -16,11 +16,15 @@ def preview(admin, csv):
 
 def test_mixed_import_review_then_apply_and_exact_retry(admin, db):
     old = make_user(db, "existing@example.com", first_name="Previous")
+    same = make_user(db, "unchanged@example.com", first_name="Same")
     csv = ("action,id,email,username,first_name,last_name\n"
            f"update,{old.id},existing@example.com,,Changed,\n"
-           ",,new@example.com,new.csv,New,Account\n")
+           ",,new@example.com,new.csv,New,Account\n"
+           ",,unselected@example.com,not.selected,Unselected,Account\n"
+           f"update,{same.id},unchanged@example.com,,Same,\n"
+           "update,,missing@example.com,,Missing,Account\n")
     result = preview(admin, csv)
-    assert [row["status"] for row in result["results"]] == ["update", "create"]
+    assert [row["status"] for row in result["results"]] == ["update", "create", "create", "unchanged", "unavailable"]
     assert "existing@example.com" not in str(result) and "new@example.com" not in str(result)
     assert db.query(User).filter_by(email="new@example.com").count() == 0
     assert db.get(User, old.id).first_name == "Previous"
@@ -36,10 +40,20 @@ def test_mixed_import_review_then_apply_and_exact_retry(admin, db):
     assert admin.post(PATH + "/apply", {**body, "selected_lines": [2]}).status_code == 409
     db.expire_all()
     assert db.get(User, old.id).first_name == "Changed"
-    assert db.query(User).filter_by(email="new@example.com").one().status == "staged"
-    batch = db.query(AuditEvent).filter_by(action="USERS_MIXED_IMPORTED").one().event_metadata
-    assert batch["import_id"] == receipt["import_id"] and batch["created"] == batch["updated"] == 1
-    assert db.query(AuditEvent).filter(AuditEvent.event_metadata["import_id"].astext == receipt["import_id"]).count() == 3
+    created = db.query(User).filter_by(email="new@example.com").one()
+    assert created.status == "staged"
+    assert db.query(User).filter_by(email="unselected@example.com").count() == 0
+    assert db.query(User).filter_by(email="missing@example.com").count() == 0
+    events = db.query(AuditEvent).filter(AuditEvent.event_metadata["import_id"].astext == receipt["import_id"]).all()
+    assert len(events) == 3
+    assert all(event.actor_id == str(admin.user.id) and event.event_metadata["source"] == "csv_mixed_import" for event in events)
+    batch = next(event.event_metadata for event in events if event.action == "USERS_MIXED_IMPORTED")
+    assert batch["outcomes"] == receipt["results"]
+    counts = {"selected": 2, "eligible": 3, "created": 1, "updated": 1, "unchanged": 1, "excluded": 1, "eligible_unselected": 1}
+    assert {key: batch[key] for key in counts} == counts
+    assert {(event.action, event.target_id, event.event_metadata.get("line")) for event in events} == {
+        ("USER_UPDATED", str(old.id), 2), ("USER_CREATED", str(created.id), 3), ("USERS_MIXED_IMPORTED", None, None),
+    }
     assert db.query(AuditEvent).filter_by(action="USERS_IMPORTED").count() == 0
 
 
