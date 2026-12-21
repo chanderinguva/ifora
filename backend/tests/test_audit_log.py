@@ -170,3 +170,63 @@ def test_directory_import_report_projects_only_retained_summaries(db, admin, sup
     assert admin.get(path, params={"as_of": "2020-01-01T00:00:00Z"}).status_code == 422
     assert admin.get(path + "?days=8").status_code == 422
     assert admin.get(path + "?page=0").status_code == 422
+
+
+def test_directory_import_mixed_mode_is_filtered_anchored_and_counts_only(db, admin, super_admin, member):
+    from tests.test_admin_roles import give
+
+    path = "/admin/audit/reports/directory-imports"
+    now = datetime.now(timezone.utc)
+    valid = {"selected": 3, "created": 1, "updated": 2, "import_id": "not-public",
+             "outcomes": [{"line": 7, "email": "hidden@example.test"}], "unchanged": 1}
+
+    def event(action, metadata, at=now):
+        item = AuditEvent(action, metadata=metadata)
+        item.timestamp = at
+        db.add(item)
+        return item
+
+    legacy = event(AuditAction.USERS_IMPORTED, {"rows": 1, "created": 1, "failed": 0, "invited": False})
+    event(AuditAction.USER_CREATED, valid)
+    event(AuditAction.USER_UPDATED, valid)
+    old = event(AuditAction.USERS_MIXED_IMPORTED, valid, now - timedelta(days=8))
+    event(AuditAction.USERS_MIXED_IMPORTED, valid, now + timedelta(hours=1))
+    current = [event(AuditAction.USERS_MIXED_IMPORTED, valid) for _ in range(25)]
+    malformed = [
+        event(AuditAction.USERS_MIXED_IMPORTED, metadata)
+        for metadata in (None, {"selected": 1, "created": 1}, {**valid, "selected": 5},
+                         {**valid, "created": True}, {**valid, "updated": "2"},
+                         {**valid, "created": 1.0}, {"selected": 0, "created": -1, "updated": 1})
+    ]
+    zero = event(AuditAction.USERS_MIXED_IMPORTED, {"selected": 0, "created": 0, "updated": 0})
+    db.commit()
+
+    assert member.get(path, params={"mode": "mixed"}).status_code == 403
+    give(super_admin, admin, "help_desk_admin")
+    assert admin.get(path, params={"mode": "mixed"}).status_code == 403
+    give(super_admin, admin, "report_admin")
+    assert [item["id"] for item in admin.get(path).json()["items"]] == [legacy.id]
+    assert [item["id"] for item in admin.get(path, params={"mode": "create_only"}).json()["items"]] == [legacy.id]
+    assert admin.get(path, params={"mode": "all"}).status_code == 422
+
+    count_before = db.query(AuditEvent).count()
+    response = admin.get(path, params={"mode": "mixed"})
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    first = response.json()
+    assert first["total"] == 33 and len(first["items"]) == 25
+    assert [item["id"] for item in first["items"]] == [zero.id, *[e.id for e in reversed(malformed)], *[e.id for e in reversed(current[8:])]]
+    assert all(set(item) == {"id", "timestamp", "mode", "counts", "mixed_counts"} for item in first["items"])
+    assert all(item["mode"] == "mixed" and item["counts"] is None for item in first["items"])
+    assert first["items"][0]["mixed_counts"] == {"selected": 0, "created": 0, "updated": 0}
+    assert all(item["mixed_counts"] is None for item in first["items"][1:8])
+    assert first["items"][8]["mixed_counts"] == {"selected": 3, "created": 1, "updated": 2}
+    assert all(value not in response.text for value in ("not-public", "hidden@example.test", "outcomes", "unchanged"))
+    assert db.query(AuditEvent).count() == count_before
+
+    event(AuditAction.USERS_MIXED_IMPORTED, valid, datetime.now(timezone.utc))
+    db.commit()
+    second = admin.get(path, params={"mode": "mixed", "page": 2, "as_of": first["as_of"]}).json()
+    assert second["total"] == 33 and second["as_of"] == first["as_of"]
+    assert [item["id"] for item in second["items"]] == [item.id for item in reversed(current[:8])]
+    longer = admin.get(path, params={"mode": "mixed", "page": 2, "days": 30, "as_of": first["as_of"]}).json()
+    assert longer["total"] == 34 and longer["items"][-1]["id"] == old.id
