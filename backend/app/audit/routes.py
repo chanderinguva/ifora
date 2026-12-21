@@ -111,14 +111,31 @@ class DirectoryImportCounts(BaseModel):
     invitations_requested: bool
 
 
+class MixedDirectoryImportCounts(BaseModel):
+    selected: int
+    created: int
+    updated: int
+
+
+DirectoryImportMode = Literal["create_only", "mixed"]
+
+
 class DirectoryImportSummary(BaseModel):
     id: int
     timestamp: datetime
     counts: DirectoryImportCounts | None
 
 
+class MixedDirectoryImportSummary(BaseModel):
+    id: int
+    timestamp: datetime
+    mode: Literal["mixed"] = "mixed"
+    counts: None = None
+    mixed_counts: MixedDirectoryImportCounts | None
+
+
 class DirectoryImportPage(BaseModel):
-    items: list[DirectoryImportSummary]
+    items: list[MixedDirectoryImportSummary | DirectoryImportSummary]
     total: int
     as_of: datetime
 
@@ -134,10 +151,22 @@ def _directory_import_counts(metadata) -> DirectoryImportCounts | None:
     return DirectoryImportCounts(processed=rows, created=created, not_created=failed, invitations_requested=invited)
 
 
+def _mixed_directory_import_counts(metadata) -> MixedDirectoryImportCounts | None:
+    if not isinstance(metadata, dict):
+        return None
+    selected, created, updated = (metadata.get(key) for key in ("selected", "created", "updated"))
+    if any(type(value) is not int or value < 0 for value in (selected, created, updated)):
+        return None
+    if selected != created + updated:
+        return None
+    return MixedDirectoryImportCounts(selected=selected, created=created, updated=updated)
+
+
 @router.get("/audit/reports/directory-imports")
 def directory_imports(
     response: Response,
     days: Literal["7", "30"] = "7",
+    mode: DirectoryImportMode = "create_only",
     as_of: datetime | None = None,
     page: int = Query(1, ge=1, le=2_147_483_647),
     db: Session = Depends(get_db),
@@ -149,14 +178,20 @@ def directory_imports(
     if as_of is not None and (as_of.utcoffset() is None or not now - timedelta(days=1) <= as_of <= now):
         raise HTTPException(status_code=422, detail="Report window expired or invalid; reload the first page.")
     end = now if as_of is None else as_of.astimezone(timezone.utc)
+    mixed = mode == "mixed"
+    action = AuditAction.USERS_MIXED_IMPORTED if mixed else AuditAction.USERS_IMPORTED
     query = db.query(AuditEvent.id, AuditEvent.timestamp, AuditEvent.event_metadata).filter(
-        AuditEvent.action == AuditAction.USERS_IMPORTED.value,
+        AuditEvent.action == action.value,
         AuditEvent.timestamp >= end - timedelta(days=int(days)),
         AuditEvent.timestamp <= end,
     )
     rows = query.order_by(AuditEvent.timestamp.desc(), AuditEvent.id.desc()).offset((page - 1) * 25).limit(25).all()
     return DirectoryImportPage(
-        items=[DirectoryImportSummary(id=row.id, timestamp=row.timestamp, counts=_directory_import_counts(row.event_metadata)) for row in rows],
+        items=[
+            MixedDirectoryImportSummary(id=row.id, timestamp=row.timestamp, mixed_counts=_mixed_directory_import_counts(row.event_metadata))
+            if mixed else DirectoryImportSummary(id=row.id, timestamp=row.timestamp, counts=_directory_import_counts(row.event_metadata))
+            for row in rows
+        ],
         total=query.count(),
         as_of=end,
     )
