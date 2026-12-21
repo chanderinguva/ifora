@@ -32,6 +32,8 @@ export type Group = {
   is_system_group: boolean;
   /** True only when the server currently permits the regular-group staged picker. */
   staged_member_picker_eligible?: boolean;
+  /** Actor-aware permission for a read-only membership preview, present on group detail reads. */
+  member_csv_preview_eligible?: boolean;
   type: string;
   owner_user_id: number | null;
   sensitivity: string | null;
