@@ -274,6 +274,29 @@ def test_still_entitled_through_another_path_stays_active(admin, super_admin, re
     assert remote.users["r1"]["active"] is True
 
 
+def test_removing_one_of_two_assigned_groups_keeps_remote_user_active(db, admin, super_admin, remote):
+    app = enable(super_admin, make_app(super_admin))
+    user = new_user(admin, "overlap@example.com")
+    first, second = (new_group(admin, name) for name in ("First team", "Second team"))
+    for group in (first, second):
+        assert admin.post(f"/admin/groups/{group}/members", {"user_id": user["id"]}).status_code in (200, 201)
+        assert admin.post(f"/admin/provisioning-apps/{app['id']}/assignments", {"group_id": group}).status_code == 201
+    run()
+    assert len(remote.users) == 1
+    (remote_id,) = remote.users
+    task_ids = {task.id for task in tasks(db, app)}
+    remote.calls.clear()
+
+    assert admin.delete(f"/admin/groups/{first}/members/{user['id']}").status_code == 200
+    run()
+    new_tasks = [task for task in tasks(db, app) if task.id not in task_ids]
+    assert [(t.user_id, t.status, t.result) for t in new_tasks] == [(user["id"], "succeeded", "unchanged")]
+
+    assert list(remote.users) == [remote_id]
+    assert remote.users[remote_id]["active"] is True
+    assert not any(method in {"PATCH", "PUT", "DELETE", "POST"} for method, _, _ in remote.calls)
+
+
 def test_deprovisioned_user_loses_apps_via_group_removal(admin, super_admin, remote):
     app = enable(super_admin, make_app(super_admin))
     gid = new_group(admin, "G2")
