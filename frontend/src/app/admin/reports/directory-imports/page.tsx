@@ -84,11 +84,16 @@ export default function DirectoryImportsPage() {
       </div>
       {!current && <p role="status">Loading import summaries…</p>}
       {current?.error && <div role="alert">Could not load import summaries. <Button onClick={resetPage}>Retry</Button></div>}
+      {current?.data && (
+        <p className="mb-2 text-sm text-muted-foreground">
+          {current.data.total} {current.data.total === 1 ? "recorded run" : "recorded runs"} in this UTC window
+        </p>
+      )}
       {current?.data && (current.data.items.length ? (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <caption className="sr-only">Recorded directory import summaries</caption>
-            <thead><tr>{["Completed (UTC)", ...cols].map((column) =>
+            <thead><tr>{["Completed (UTC)", "Summary event ID", ...cols].map((column) =>
               <th key={column} scope="col" className={th}>{column}</th>)}</tr></thead>
             <tbody>{current.data.items.map((row) => {
               const values = valuesFor(row, mode);
@@ -96,6 +101,7 @@ export default function DirectoryImportsPage() {
               return (
                 <tr key={row.id}>
                   <td className={td}>{date && Number.isFinite(date.getTime()) ? <time dateTime={row.timestamp}>{date.toISOString().slice(0, 19).replace("T", " ")}</time> : "Time unavailable"}</td>
+                  <td className={td}>#{row.id}</td>
                   {values ? values.map((value, index) => <td key={cols[index]} className={td}>{value}</td>)
                     : <td className={td} colSpan={cols.length}>Counts unavailable for this run</td>}
                 </tr>
