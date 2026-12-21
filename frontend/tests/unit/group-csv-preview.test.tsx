@@ -55,7 +55,7 @@ it("previews only via explicit check and exposes row numbers, statuses and count
   fireEvent.click(await open());
   choose();
   expect(calls()).toEqual([]);
-  expect(screen.getByRole("button", { name: "Add", exact: true })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add" })).toBeVisible();
   fireEvent.click(check());
   await screen.findByText("Checked 3 rows. No membership changes made.");
   const table = screen.getByRole("table", { name: "Group CSV results by row" });
@@ -122,7 +122,7 @@ it("discards a result when group membership changes, and reads eligibility again
   await screen.findByText("Checked 3 rows. No membership changes made.");
   await within(screen.getByRole("combobox", { name: "User to add" })).findByRole("option", { name: /Active Fixture/ });
   fireEvent.change(screen.getByRole("combobox", { name: "User to add" }), { target: { value: "9" } });
-  fireEvent.click(screen.getByRole("button", { name: "Add", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
   await screen.findByText("Member added");
   expect(screen.queryByText(/Checked 3 rows/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Preview group CSV" })).not.toBeInTheDocument();
