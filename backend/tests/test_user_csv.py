@@ -258,6 +258,51 @@ def test_csv_import_audit_id_is_per_apply_and_not_used_for_manual_or_preview(adm
     assert "import_id" not in event.event_metadata and "source" not in event.event_metadata
 
 
+def test_invited_csv_apply_correlates_existing_lifecycle_events(admin, db, monkeypatch):
+    from backend.app.users import routes as user_routes
+
+    email = "invite-fixture@example.com"
+    sent, allowlisted = [], []
+
+    def send_link(user, purpose, _token, _db):
+        sent.append((user.id, purpose))
+        return True
+
+    def add_to_allowlist(address):
+        allowlisted.append(address)
+        return "disabled"
+
+    monkeypatch.setattr(csv_routes.mailer, "configured", lambda: True)
+    monkeypatch.setattr(user_routes.recovery_routes, "send_link", send_link)
+    monkeypatch.setattr(user_routes.access_allowlist, "add", add_to_allowlist)
+    text = HEAD + f"Iris,Invitation,iris.invitation,{email},Employee,,\r\n"
+    audited = db.query(AuditEvent).filter(AuditEvent.action.in_(["USER_CREATED", "USER_INVITED", "USERS_IMPORTED"]))
+    preview = imp(admin, text, send_invite=True)
+    assert preview.status_code == 200 and preview.json()["valid"] == 1
+    assert audited.count() == 0 and not sent and not allowlisted
+
+    applied = imp(admin, text, dry_run=False, plan_id=preview.json()["plan_id"], send_invite=True)
+    assert applied.status_code == 200
+    receipt = applied.json()
+    assert receipt["outcome"] == "invited" and receipt["created"] == 1
+    user = db.query(User).filter_by(email=email).one()
+    assert user.status == "provisioned"
+    assert sent == [(user.id, "invite")] and allowlisted == [email]
+
+    events = {event.action: event for event in audited.all()}
+    assert audited.count() == len(events) == 3
+    created, invited, summary = (events[action] for action in ("USER_CREATED", "USER_INVITED", "USERS_IMPORTED"))
+    assert all(event.actor_id == str(admin.user.id) and event.target_type == "user" for event in events.values())
+    assert created.target_id == invited.target_id == str(user.id) and summary.target_id is None
+    assert summary.event_metadata["invited"] is True
+    assert {key: summary.event_metadata[key] for key in ("rows", "created", "failed")} == {
+        "rows": 1, "created": 1, "failed": 0,
+    }
+    assert created.event_metadata["source"] == summary.event_metadata["source"] == "csv_import"
+    import_id = summary.event_metadata["import_id"]
+    assert UUID(import_id).version == 4 and created.event_metadata["import_id"] == import_id
+
+
 def test_csv_creation_keeps_import_id_if_summary_is_interrupted(admin, db, monkeypatch):
     monkeypatch.setattr(settings, "PRIMARY_EMAIL_DOMAIN", "corp.example.com")
 
