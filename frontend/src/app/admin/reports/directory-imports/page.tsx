@@ -21,7 +21,7 @@ function valuesFor(row: Summary, mode: Mode): (number | string)[] | null {
     const value = row.mixed_counts;
     if (row.mode !== "mixed" || !isRecord(value)) return null;
     const { selected, created, updated } = value;
-    if (!isCount(selected) || !isCount(created) || !isCount(updated) || selected === 0 || created + updated !== selected) return null;
+    if (!isCount(selected) || !isCount(created) || !isCount(updated) || created + updated !== selected) return null;
     return [selected, created, updated];
   }
   if (row.mode !== undefined && row.mode !== "create_only") return null;

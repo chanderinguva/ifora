@@ -43,7 +43,7 @@ it("reuses the server UTC anchor across pages and resets it for a different rang
 const anchor = "2026-12-17T21:00:00Z";
 const mixedRow = { id: 1, timestamp: "2026-12-17T20:00:00Z", mode: "mixed", counts: null,
   mixed_counts: { selected: 7, created: 2, updated: 5 } };
-const legacyRow = { id: 2, timestamp: "2026-12-16T20:00:00Z", mode: "create_only",
+const legacyRow = { id: 2, timestamp: "2026-12-16T20:00:00Z",
   counts: { processed: 10, created: 4, not_created: 6, invitations_requested: true } };
 const base = "/admin/audit/reports/directory-imports?";
 function changeMode(value: "mixed" | "create_only") {
@@ -82,13 +82,16 @@ it("does not show late or mismatched summaries and renders malformed mixed data 
   const future = { ...mixedRow, id: 4, timestamp: "2026-12-14T20:00:00Z", mode: "future" };
   const incomplete = { ...mixedRow, id: 5, timestamp: "2026-12-13T20:00:00Z", mixed_counts: { selected: 7, created: 2, updated: 6 } };
   const validWithZero = { ...mixedRow, id: 6, timestamp: "2026-12-12T20:00:00Z", mixed_counts: { selected: 7, created: 0, updated: 7 } };
+  const allZero = { ...mixedRow, id: 7, timestamp: "2026-12-11T20:00:00Z", mixed_counts: { selected: 0, created: 0, updated: 0 } };
   api.http.mockReturnValueOnce(new Promise((resolve) => { resolveLegacy = resolve; }))
-    .mockResolvedValueOnce({ items: [legacyRow, malformed, future, incomplete, validWithZero], total: 5, as_of: anchor });
+    .mockResolvedValueOnce({ items: [legacyRow, malformed, future, incomplete, validWithZero, allZero], total: 6, as_of: anchor });
   render(<DirectoryImportsPage />);
   changeMode("mixed");
   expect(await screen.findAllByText("Counts unavailable for this run")).toHaveLength(4);
   const valid = screen.getByText("2026-12-12 20:00:00").closest("tr")!;
   expect(within(valid).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2026-12-12 20:00:00", "7", "0", "7"]);
+  const zero = screen.getByText("2026-12-11 20:00:00").closest("tr")!;
+  expect(within(zero).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2026-12-11 20:00:00", "0", "0", "0"]);
   await act(async () => resolveLegacy({ items: [{ ...legacyRow, timestamp: "2026-12-10T20:00:00Z" }], total: 1, as_of: anchor }));
   expect(screen.queryByText("2026-12-10 20:00:00")).not.toBeInTheDocument();
   expect(screen.queryByText("should never render")).not.toBeInTheDocument();
