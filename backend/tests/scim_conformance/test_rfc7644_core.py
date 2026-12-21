@@ -1,7 +1,10 @@
 """Opt-in, positive SCIM HTTP smoke test for a disposable, seeded stack.
 
 Set IFORA_SCIM_TEST_ORIGIN and load a short-lived read-only token into
-IFORA_SCIM_TEST_TOKEN. Seed exactly two synthetic active users before running:
+IFORA_SCIM_TEST_TOKEN. Seed exactly two synthetic active users and two regular
+groups. Name one group "SCIM smoke fixture" and give it only the user who sorts
+first by userName (choose distinct simple ASCII usernames). Give the other group
+a different name to verify filtering. Run only against that disposable stack:
 python -m pytest --confcutdir=backend/tests/scim_conformance -q \
     backend/tests/scim_conformance/test_rfc7644_core.py
 """
@@ -9,7 +12,7 @@ python -m pytest --confcutdir=backend/tests/scim_conformance -q \
 import json
 import os
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 import pytest
@@ -18,7 +21,9 @@ CORE = "urn:ietf:params:scim:schemas:core:2.0:"
 LIST = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
 MAX_BODY = 512 * 1024
 PAGES = ("/Users?startIndex=1&count=1&sortBy=userName", "/Users?startIndex=2&count=1&sortBy=userName")
-PATHS = {"/ServiceProviderConfig", "/ResourceTypes", "/Schemas", *PAGES}
+GROUP_NAME = "SCIM smoke fixture"
+GROUP_FILTER = "/Groups?filter=" + quote(f'displayName eq "{GROUP_NAME}"', safe="")
+PATHS = {"/ServiceProviderConfig", "/ResourceTypes", "/Schemas", *PAGES, GROUP_FILTER}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -103,8 +108,7 @@ def test_discovery(scim_settings):
             pytest.fail("SCIM discovery response omitted an expected schema or resource type.", pytrace=False)
 
 
-def test_users_pagination(scim_settings):
-    origin, token = scim_settings
+def users_page_ids(origin, token):
     ids = []
     for index, path in enumerate(PAGES, 1):
         page = get_scim_json(origin, path, token)
@@ -125,3 +129,37 @@ def test_users_pagination(scim_settings):
         ids.append(user_id)
     if ids[0] == ids[1]:
         pytest.fail("SCIM smoke pages returned the same synthetic user.", pytrace=False)
+    return ids
+
+
+def test_users_pagination(scim_settings):
+    users_page_ids(*scim_settings)
+
+
+def test_group_filter_returns_the_seeded_users_membership(scim_settings):
+    origin, token = scim_settings
+    first_user, _ = users_page_ids(origin, token)
+    page = get_scim_json(origin, GROUP_FILTER, token)
+    resources = page.get("Resources")
+    if not (
+        page.get("schemas") == [LIST]
+        and page.get("totalResults") == page.get("startIndex") == page.get("itemsPerPage") == 1
+        and isinstance(resources, list)
+        and len(resources) == 1
+        and isinstance(resources[0], dict)
+    ):
+        pytest.fail("SCIM group filter did not return exactly the expected group.", pytrace=False)
+    group = resources[0]
+    members = group.get("members")
+    if not (
+        group.get("schemas") == [CORE + "Group"]
+        and group.get("displayName") == GROUP_NAME
+        and isinstance(group.get("id"), str)
+        and group["id"]
+        and isinstance(members, list)
+        and len(members) == 1
+        and isinstance(members[0], dict)
+        and members[0].get("value") == first_user
+        and members[0].get("type") == "User"
+    ):
+        pytest.fail("SCIM group omitted the group schema or expected synthetic user membership.", pytrace=False)
