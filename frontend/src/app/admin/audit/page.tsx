@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Download, Star, X } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -17,9 +17,22 @@ type Filters = { q: string; action: string; range: string; target_type: string; 
 const EMPTY: Filters = { q: "", action: "", range: "any", target_type: "", target_id: "" };
 const SAVED_KEY = "idf.audit.saved";
 
-function params(f: Filters) {
+type ExactRange = { since: string; until: string };
+
+function utcInstant(input: string): string | null {
+  const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(input.trim());
+  if (!match || match[1].startsWith("0000-")) return null;
+  const [, date, time, seconds = "00", millis = ""] = match;
+  const timestamp = `${date}T${time}:${seconds}.${millis.padEnd(3, "0")}Z`;
+  const ms = Date.parse(timestamp);
+  return Number.isFinite(ms) && new Date(ms).toISOString() === timestamp ? timestamp : null;
+}
+
+function params(f: Filters, exact: ExactRange | null) {
+  const common = { q: f.q, action: f.action, target_type: f.target_type, target_id: f.target_id };
+  if (exact) return { ...common, ...exact };
   const ms = RANGES.find((r) => r[0] === f.range)?.[2];
-  return { q: f.q, action: f.action, target_type: f.target_type, target_id: f.target_id, since: ms ? new Date(Date.now() - ms).toISOString() : "" };
+  return { ...common, since: ms ? new Date(Date.now() - ms).toISOString() : "" };
 }
 
 function loadSaved(): Record<string, Filters> {
@@ -55,10 +68,18 @@ function SaveFilterDialog({ onSave, onClose }: { onSave: (name: string) => void;
 }
 
 export default function AuditPage() {
-  const [data, setData] = useState<Page<AuditEvent> | null>(null);
+  const [result, setResult] = useState<{ key: string; data: Page<AuditEvent> } | null>(null);
   const [actions, setActions] = useState<string[]>([]);
   const [f, setF] = useState<Filters>(EMPTY);
   const [page, setPage] = useState(1);
+  const [exact, setExact] = useState<ExactRange | null>(null);
+  const [editingRange, setEditingRange] = useState(false);
+  const [draftFrom, setDraftFrom] = useState("");
+  const [draftThrough, setDraftThrough] = useState("");
+  const [rangeError, setRangeError] = useState<string | null>(null);
+  const timeRangeSelect = useRef<HTMLSelectElement>(null);
+  const rangeHint = useId();
+  const rangeMessage = useId();
   const [open, setOpen] = useState<AuditEvent | null>(null);
   const [saved, setSaved] = useState<Record<string, Filters>>({});
   const [namingFilter, setNamingFilter] = useState(false);
@@ -73,18 +94,51 @@ export default function AuditPage() {
     setF((p) => ({ ...p, action: sp.get("action") ?? "", target_type: sp.get("target_type") ?? "", target_id: sp.get("target_id") ?? "" }));
   }, []);
 
-  const load = useCallback(() => {
-    setError(null);
-    http<Page<AuditEvent>>(`/admin/audit${qs({ ...params(f), ...pageQs(page, PAGE_SIZE) })}`).then(setData).catch((e) => setError(e.message));
-  }, [f, page]);
-  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
+  const resultKey = JSON.stringify([f, exact, page]);
+  const data = result?.key === resultKey ? result.data : null;
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(() => {
+      setError(null);
+      http<Page<AuditEvent>>(`/admin/audit${qs({ ...params(f, exact), ...pageQs(page, PAGE_SIZE) })}`).then(
+        (loaded) => { if (current) setResult({ key: resultKey, data: loaded }); },
+        (failure) => { if (current) setError(failure.message); },
+      );
+    }, 250);
+    return () => { current = false; clearTimeout(timer); };
+  }, [f, exact, page, resultKey]);
 
   const set = (p: Partial<Filters>) => { setF((x) => ({ ...x, ...p })); setPage(1); };
+
+  function clearCustom() {
+    if (exact) setPage(1);
+    setExact(null);
+    setEditingRange(false);
+    setDraftFrom("");
+    setDraftThrough("");
+    setRangeError(null);
+  }
+
+  function applyCustom() {
+    const since = utcInstant(draftFrom);
+    const until = utcInstant(draftThrough);
+    if (!since || !until) {
+      setRangeError("Enter two valid UTC dates and times in the format shown.");
+      return;
+    }
+    if (since > until) {
+      setRangeError("From UTC must not be later than Through UTC.");
+      return;
+    }
+    setRangeError(null);
+    setExact((previous) => previous?.since === since && previous.until === until ? previous : { since, until });
+    setPage(1);
+  }
 
   async function exportCsv() {
     setNote(null);
     try {
-      const res = await fetch(`${API_URL}/api/v1/admin/audit/export${qs(params(f))}`, { credentials: "include" });
+      const res = await fetch(`${API_URL}/api/v1/admin/audit/export${qs(params(f, exact))}`, { credentials: "include" });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
       const blob = await res.blob();
       const a = document.createElement("a");
@@ -102,6 +156,7 @@ export default function AuditPage() {
   }
 
   function saveFilter(name: string) {
+    if (exact) return;
     const next = { ...loadSaved(), [name.trim().slice(0, 60)]: f };
     try { localStorage.setItem(SAVED_KEY, JSON.stringify(next)); } catch { /* storage may be unavailable */ }
     setSaved(next);
@@ -113,7 +168,7 @@ export default function AuditPage() {
     setSaved(next);
   }
 
-  const active = JSON.stringify(f) !== JSON.stringify(EMPTY);
+  const active = exact !== null || JSON.stringify(f) !== JSON.stringify(EMPTY);
 
   return (
     <div>
@@ -127,13 +182,50 @@ export default function AuditPage() {
           <option value="">All actions</option>
           {actions.map((a) => <option key={a} value={a}>{a}</option>)}
         </select>
-        <select aria-label="Time range" className={fieldClass + " w-44"} value={f.range} onChange={(e) => set({ range: e.target.value })}>
+        <select ref={timeRangeSelect} aria-label="Time range" className={fieldClass + " w-44"} value={editingRange ? "custom" : f.range} onChange={(e) => {
+          if (e.target.value === "custom") setEditingRange(true);
+          else { clearCustom(); set({ range: e.target.value }); }
+        }}>
           {RANGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          <option value="custom">Custom time range (UTC)</option>
         </select>
-        {active && <Button variant="ghost" size="sm" onClick={() => { setF(EMPTY); setPage(1); }}>Clear</Button>}
-        {active && <Button ref={saveFilterButton} variant="outline" size="sm" onClick={() => setNamingFilter(true)} data-testid="audit-save-filter"><Star className="mr-1 h-4 w-4" /> Save filter</Button>}
+        {active && <Button variant="ghost" size="sm" onClick={() => { clearCustom(); setF(EMPTY); setPage(1); }}>Clear</Button>}
+        {active && !exact && <Button ref={saveFilterButton} variant="outline" size="sm" onClick={() => setNamingFilter(true)} data-testid="audit-save-filter"><Star className="mr-1 h-4 w-4" /> Save filter</Button>}
       </div>
-      {namingFilter && <SaveFilterDialog onSave={saveFilter} onClose={closeSaveFilter} />}
+      {editingRange && (
+        <form className="mb-4 rounded-lg border p-4" onSubmit={(event) => { event.preventDefault(); applyCustom(); }}>
+          <fieldset className="space-y-3" aria-describedby={rangeHint}>
+            <legend className="font-medium">Custom time range</legend>
+            <p id={rangeHint} className="text-sm text-muted-foreground">
+              Enter UTC dates and times as YYYY-MM-DD HH:mm, with optional seconds and milliseconds (for example, 2026-12-17 14:30:25.123).
+              Both boundaries are inclusive. Editing these fields does not change the log until you apply them.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-sm font-medium">From UTC
+                <Input type="text" placeholder="YYYY-MM-DD HH:mm" autoComplete="off" value={draftFrom}
+                  aria-invalid={rangeError !== null} aria-describedby={rangeError ? `${rangeHint} ${rangeMessage}` : rangeHint}
+                  onChange={(event) => { setDraftFrom(event.target.value); setRangeError(null); }} />
+              </label>
+              <label className="space-y-1 text-sm font-medium">Through UTC
+                <Input type="text" placeholder="YYYY-MM-DD HH:mm" autoComplete="off" value={draftThrough}
+                  aria-invalid={rangeError !== null} aria-describedby={rangeError ? `${rangeHint} ${rangeMessage}` : rangeHint}
+                  onChange={(event) => { setDraftThrough(event.target.value); setRangeError(null); }} />
+              </label>
+            </div>
+            {rangeError && <p id={rangeMessage} role="alert" className="text-sm text-destructive">{rangeError}</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" type="submit">Apply range</Button>
+              <Button size="sm" type="button" variant="outline" onClick={() => { clearCustom(); timeRangeSelect.current?.focus(); }}>Clear custom range</Button>
+            </div>
+            {!exact && <p className="text-sm text-muted-foreground">Current window: {RANGES.find(([key]) => key === f.range)?.[1] ?? "Any time"}.</p>}
+          </fieldset>
+        </form>
+      )}
+      {exact && <div className="mb-4 space-y-1 text-sm">
+        <p role="status" className="break-words">Applied UTC range (inclusive): <time dateTime={exact.since}>{exact.since}</time> through <time dateTime={exact.until}>{exact.until}</time>.</p>
+        <p className="text-muted-foreground">Event timestamps still use your display time zone. Custom ranges aren’t saved; clear the custom range to save the other filters.</p>
+      </div>}
+      {namingFilter && !exact && <SaveFilterDialog onSave={saveFilter} onClose={closeSaveFilter} />}
       {(f.target_type || f.target_id) && (
         <p className="mb-3 text-sm text-muted-foreground">Showing events for {f.target_type || "target"} #{f.target_id}. <button className="underline" onClick={() => set({ target_type: "", target_id: "" })}>Remove</button></p>
       )}
@@ -142,7 +234,7 @@ export default function AuditPage() {
           <span className="text-muted-foreground">Saved:</span>
           {Object.entries(saved).map(([name, sf]) => (
             <span key={name} className="inline-flex items-center rounded-full border">
-              <button className="px-3 py-1 hover:bg-accent" onClick={() => { setF({ ...EMPTY, ...sf }); setPage(1); }}>{name}</button>
+              <button className="px-3 py-1 hover:bg-accent" onClick={() => { clearCustom(); setF({ ...EMPTY, ...sf }); setPage(1); }}>{name}</button>
               <button aria-label={`Delete saved filter ${name}`} className="px-2 py-1 hover:bg-accent" onClick={() => dropFilter(name)}><X className="h-3 w-3" /></button>
             </span>
           ))}
@@ -152,6 +244,7 @@ export default function AuditPage() {
 
       {error && <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert>}
       {note && <Alert className="mb-4" role="status"><AlertDescription>{note}</AlertDescription></Alert>}
+      {!data && !error && <p role="status" className="mb-3 text-sm text-muted-foreground">Loading events…</p>}
       <Card>
         <CardContent className="overflow-x-auto p-0">
           <table className="w-full" data-testid="audit-table">
