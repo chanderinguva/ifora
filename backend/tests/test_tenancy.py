@@ -228,13 +228,17 @@ def test_directory_import_report_is_tenant_scoped(db, tenant_b, super_admin):
 
     local = AuditEvent(AuditAction.USERS_IMPORTED, metadata={"rows": 1, "created": 1, "failed": 0, "invited": False})
     local.timestamp = datetime.now(timezone.utc)
-    db.add(local)
+    mixed = AuditEvent(AuditAction.USERS_MIXED_IMPORTED, metadata={"selected": 1, "created": 0, "updated": 1})
+    mixed.timestamp = local.timestamp
+    db.add_all([local, mixed])
     db.commit()
     other = b_session(tenant_b)
     try:
         remote = AuditEvent(AuditAction.USERS_IMPORTED, metadata={"rows": 500, "created": 500, "failed": 0, "invited": True})
         remote.timestamp = local.timestamp
-        other.add(remote)
+        other_mixed = AuditEvent(AuditAction.USERS_MIXED_IMPORTED, metadata={"selected": 500, "created": 1, "updated": 499})
+        other_mixed.timestamp = local.timestamp
+        other.add_all([remote, other_mixed])
         other.commit()
     finally:
         other.close()
@@ -242,6 +246,10 @@ def test_directory_import_report_is_tenant_scoped(db, tenant_b, super_admin):
     assert response.status_code == 200
     assert response.json()["total"] == 1
     assert [item["id"] for item in response.json()["items"]] == [local.id]
+    response = super_admin.get("/admin/audit/reports/directory-imports", params={"mode": "mixed"})
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    assert [item["id"] for item in response.json()["items"]] == [mixed.id]
 
 
 def test_existing_user_preview_resolves_existing_membership_in_same_tenant(db, tenant_b, super_admin):

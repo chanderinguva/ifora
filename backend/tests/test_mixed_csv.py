@@ -5,6 +5,7 @@ from backend.app.users.model import User
 from tests.conftest import make_user
 
 PATH = "/admin/users/mixed-import"
+REPORT = "/admin/audit/reports/directory-imports?mode=mixed"
 
 
 def preview(admin, csv):
@@ -24,6 +25,7 @@ def test_mixed_import_review_then_apply_and_exact_retry(admin, db):
            f"update,{same.id},unchanged@example.com,,Same,\n"
            "update,,missing@example.com,,Missing,Account\n")
     result = preview(admin, csv)
+    assert admin.get(REPORT).json()["total"] == 0
     assert [row["status"] for row in result["results"]] == ["update", "create", "create", "unchanged", "unavailable"]
     assert "existing@example.com" not in str(result) and "new@example.com" not in str(result)
     assert db.query(User).filter_by(email="new@example.com").count() == 0
@@ -47,7 +49,8 @@ def test_mixed_import_review_then_apply_and_exact_retry(admin, db):
     events = db.query(AuditEvent).filter(AuditEvent.event_metadata["import_id"].astext == receipt["import_id"]).all()
     assert len(events) == 3
     assert all(event.actor_id == str(admin.user.id) and event.event_metadata["source"] == "csv_mixed_import" for event in events)
-    batch = next(event.event_metadata for event in events if event.action == "USERS_MIXED_IMPORTED")
+    summary = next(event for event in events if event.action == "USERS_MIXED_IMPORTED")
+    batch = summary.event_metadata
     assert batch["outcomes"] == receipt["results"]
     counts = {"selected": 2, "eligible": 3, "created": 1, "updated": 1, "unchanged": 1, "excluded": 1, "eligible_unselected": 1}
     assert {key: batch[key] for key in counts} == counts
@@ -55,6 +58,13 @@ def test_mixed_import_review_then_apply_and_exact_retry(admin, db):
         ("USER_UPDATED", str(old.id), 2), ("USER_CREATED", str(created.id), 3), ("USERS_MIXED_IMPORTED", None, None),
     }
     assert db.query(AuditEvent).filter_by(action="USERS_IMPORTED").count() == 0
+    report = admin.get(REPORT)
+    assert report.status_code == 200
+    assert report.json()["total"] == 1
+    (item,) = report.json()["items"]
+    assert item["id"] == summary.id
+    assert item["mixed_counts"] == {"selected": 2, "created": 1, "updated": 1}
+    assert receipt["import_id"] not in report.text
 
 
 def test_mixed_preview_does_not_create_unknown_explicit_updates_or_conflicts(admin, db):
@@ -158,6 +168,7 @@ def test_mixed_apply_rolls_back_new_user_when_receipt_cannot_be_written(admin, d
     assert response.status_code == 409
     assert db.query(User).filter_by(email="new@example.com").count() == 0
     assert db.query(AuditEvent).filter(AuditEvent.event_metadata["source"].astext == "csv_mixed_import").count() == 0
+    assert admin.get(REPORT).json()["total"] == 0
 
 
 def test_mixed_apply_rechecks_enabled_recipe_before_writing(admin, db):
