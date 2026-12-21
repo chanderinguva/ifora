@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge, PageHeader, fieldClass, fmt, td, th } from "@/components/bits";
 import { http } from "@/lib/http";
+import { cn } from "@/lib/utils";
 
 type Admin = {
   id: number; name: string; email: string; status: string; is_super_admin: boolean; mfa: boolean; last_login_at: string | null; active_api_tokens: number;
@@ -56,7 +57,7 @@ function Admins() {
       {error && <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert>}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Input aria-label="Search administrators" placeholder="Search" className="max-w-xs" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label="Filter by role" className={fieldClass + " w-56"} value={role} onChange={(e) => setRole(e.target.value)}>
+        <select aria-label="Filter by role" className={cn(fieldClass, "border-muted-foreground") + " w-56"} value={role} onChange={(e) => setRole(e.target.value)}>
           <option value="">All roles</option>
           <option value="super_admin">Super administrator</option>
           {["org_admin", "read_only_admin", "help_desk_admin", "app_admin", "group_admin", "report_admin"].map((r) => <option key={r} value={r}>{r.replace(/_/g, " ")}</option>)}
