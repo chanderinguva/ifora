@@ -72,7 +72,7 @@ export function ProvisioningDetail({ id, embedded = false, onRemoved, onAssignme
 
   useEffect(() => {
     refresh();
-    http<{ defaults: { target: string; source: string }[]; sources: string[] }>("/admin/provisioning-apps/mapping").then((r) => { setDefaults(r.defaults); setSources(r.sources); }).catch(() => {});
+    http<{ defaults: { target: string; source: string }[]; sources: string[] }>("/admin/provisioning-apps/mapping").then((r) => { setDefaults(r.defaults); setSources([...new Set(r.sources)]); }).catch(() => {});
     http<Page<User>>(`/admin/users${qs({ count: 100, status: "active" })}`).then((p) => setUsers(p.Resources)).catch(() => {});
     http<Page<Group>>(`/admin/groups${qs({ count: 100 })}`).then((p) => setGroups(p.Resources)).catch(() => {});
     const t = setInterval(refreshWork, 10000);
