@@ -23,6 +23,16 @@ type Task = { id: number; resource_type: string; user_id: number | null; group_i
 
 const stateTone = (s: string) => (s === "synced" || s === "succeeded" ? "good" : s === "error" || s === "failed" ? "bad" : "neutral");
 
+function taskStatusLabel(status: string): string {
+  switch (status) {
+    case "queued": return "Queued";
+    case "running": return "Running";
+    case "succeeded": return "Succeeded";
+    case "failed": return "Failed";
+    default: return status;
+  }
+}
+
 export function ProvisioningDetail({ id, embedded = false, onRemoved, onAssignments }: { id: string; embedded?: boolean; onRemoved?: () => void; onAssignments?: () => void }) {
   const router = useRouter();
   const me = useCurrentUser();
@@ -199,7 +209,7 @@ export function ProvisioningDetail({ id, embedded = false, onRemoved, onAssignme
               <tbody>{tasks.slice(0, 30).map((t) => (
                 <tr key={t.id} className="border-t"><td className={td}>{fmt(t.created_at)}</td>
                   <td className={td}>{t.op === "delete_remote" ? "remove" : "sync"} {t.resource_type} #{t.user_id ?? t.group_id}</td>
-                  <td className={td}><Badge tone={stateTone(t.status)}>{t.status}</Badge>{t.attempts > 1 && <span className="ml-2 text-xs text-muted-foreground">{t.attempts} attempts</span>}{t.last_error && <div className="mt-1 text-xs text-bad">{t.last_error}</div>}</td>
+                  <td className={td}><Badge tone={stateTone(t.status)}>{taskStatusLabel(t.status)}</Badge>{t.attempts > 0 && <span className="ml-2 text-xs text-muted-foreground">{t.attempts} recorded {t.attempts === 1 ? "attempt" : "attempts"}</span>}{t.last_error && <div className="mt-1 text-xs text-bad">{t.last_error}</div>}</td>
                   <td className={td}>{t.result ?? "—"}</td>
                   <td className={td}>{canEdit && t.status === "failed" && <Button size="sm" variant="outline" onClick={() => run(() => http(`/admin/provisioning-apps/${id}/tasks/${t.id}/retry`, { method: "POST" }), "Retry queued. Follow its progress in Activity; the summary above is a snapshot.", refreshWork)}>Retry</Button>}</td></tr>))}
               </tbody></table></div>

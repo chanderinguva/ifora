@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { ProvisioningDetail } from "@/components/provisioning-detail";
 import { DEFAULT_OPTIONS } from "@/lib/provisioning";
@@ -47,7 +47,7 @@ it.each([true, false])("keeps unsaved connection and mapping drafts through a ma
   fireEvent.click(button);
 
   if (accepted) {
-    expect(await screen.findByText("queued", { selector: "span" })).toBeVisible();
+    expect(await screen.findByText("Queued", { selector: "span" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   } else {
     expect(await screen.findByText("Only failed tasks can be retried")).toBeVisible();
@@ -63,4 +63,42 @@ it.each([true, false])("keeps unsaved connection and mapping drafts through a ma
   expect(api.http.mock.calls.filter(([path]) => path === assignment)).toHaveLength(1);
   expect(api.http.mock.calls.filter(([path]) => path === tasks)).toHaveLength(accepted ? 2 : 1);
   expect(api.http.mock.calls.filter(([path]) => path === links)).toHaveLength(accepted ? 2 : 1);
+});
+
+
+it("labels known task states and positive recorded attempts without reinterpreting an unknown status", async () => {
+  const app = {
+    id: 4, name: "Synthetic SCIM app", base_url: "https://fixture.invalid/scim/v2",
+    kind: "scim", auth_type: "bearer", enabled: false, options: DEFAULT_OPTIONS,
+    mapping: [], last_test: { ok: null, message: null }, rest_config: null,
+    queued: 2, failed_tasks: 1, provisioned: 1,
+  };
+  const tasks = [
+    ["queued", 0, null, null], ["running", 1, null, null],
+    ["succeeded", 2, "fixture result", null], ["failed", 1, null, "fixture error"],
+    ["future_state", 0, null, null],
+  ] as const;
+  api.http.mockReset().mockImplementation(async (path: string) => {
+    if (path === "/admin/provisioning-apps/4") return app;
+    if (path.endsWith("/tasks")) return { items: tasks.map(([status, attempts, result, last_error], index) => ({
+      id: index + 1, user_id: index + 11, resource_type: "user", op: "sync", status, attempts, result, last_error,
+      created_at: "2026-01-01T00:00:00Z",
+    })) };
+    if (path === "/me/admin-access") return { access: { applications: "write" } };
+    if (path === "/admin/provisioning-apps/mapping") return { defaults: [], sources: [] };
+    return { Resources: [], items: [] };
+  });
+  render(<ProvisioningDetail id="4" embedded />);
+  const table = within(await screen.findByTestId("tasks"));
+  const row = (label: string) => within(table.getByText(label).closest("tr")!);
+  expect(row("Queued").queryByText(/recorded attempt/)).not.toBeInTheDocument();
+  expect(row("Running").getByText("1 recorded attempt")).toBeVisible();
+  expect(row("Succeeded").getByText("2 recorded attempts")).toBeVisible();
+  expect(row("Succeeded").getByText("fixture result")).toBeVisible();
+  expect(row("Failed").getByText("1 recorded attempt")).toBeVisible();
+  expect(row("Failed").getByText("fixture error")).toBeVisible();
+  expect(row("Failed").getByRole("button", { name: "Retry" })).toBeVisible();
+  expect(row("future_state").queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  expect(table.getAllByRole("button", { name: "Retry" })).toHaveLength(1);
+  expect(api.http.mock.calls.filter(([, options]) => options?.method)).toHaveLength(0);
 });
