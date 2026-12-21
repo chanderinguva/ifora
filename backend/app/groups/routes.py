@@ -1,22 +1,26 @@
 """Admin group management API."""
 
+from collections import Counter
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, insert
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import Session, lazyload, object_session
 
 from backend.app.audit.model import AuditAction
 from backend.app.audit.service import record
 from backend.app.auth.deps import require_admin
 from backend.app.db import get_db
+from backend.app.admin_roles import permissions
 from backend.app.admin_roles import resolve as role_resolve
+from backend.app.admin_roles.models import AdminRoleAssignment, GroupAdminRole
 from backend.app.groups import standards
 from backend.app.groups.model import Group, user_group_association
 from backend.app.listing import ListParams, list_params, paginate, sortable
 from backend.app.scim import filter as flt
+from backend.app.users import csvio
 from backend.app.users.model import User
 
 router = APIRouter(prefix="/admin/groups", tags=["groups"])
@@ -58,16 +62,42 @@ class MemberAdd(BaseModel):
     staged_picker: bool = Field(False, strict=True)
 
 
-def _group_or_404(db: Session, group_id: int) -> Group:
-    g = db.get(Group, group_id)
+class GroupMemberPreviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    csv: str = Field(..., max_length=csvio.MAX_BYTES)
+
+
+class GroupMemberPreviewRow(BaseModel):
+    line: int
+    status: Literal["eligible", "already_member", "unavailable"]
+
+
+class GroupMemberPreview(BaseModel):
+    total: int
+    results: list[GroupMemberPreviewRow]
+
+
+def _group_or_404(db: Session, group_id: int, *, load_members: bool = True) -> Group:
+    options = () if load_members else (lazyload(Group.members),)
+    g = db.get(Group, group_id, options=options)
     if g is None:
         raise HTTPException(status_code=404, detail="Group not found")
     return g
 
 
-def _staged_member_picker_eligible(db: Session | None, group: Group) -> bool:
+def _regular_group_member_picker_eligible(db: Session | None, group: Group) -> bool:
     return bool(db is not None and not group.is_system_group and group.type in {"team", "project", "other"}
                 and not role_resolve.group_has_roles(db, group.id))
+
+
+def _can_preview_group_members(db: Session, actor: User) -> bool:
+    if actor.is_super_admin:
+        return True
+    roles = role_resolve.roles_of(db, actor.id)
+    return (
+        permissions.allowed(roles, "POST", "/admin/groups/{group_id}/members")
+        and permissions.allowed(roles, "GET", "/admin/users")
+    )
 
 
 _STAGED_PICKER_CHANGED = "This staged selection is no longer eligible. Refresh the group and try again."
@@ -75,7 +105,7 @@ _STAGED_PICKER_CHANGED = "This staged selection is no longer eligible. Refresh t
 
 def _detail(g: Group) -> dict:
     d = g.to_dict()
-    d["staged_member_picker_eligible"] = _staged_member_picker_eligible(object_session(g), g)
+    d["staged_member_picker_eligible"] = _regular_group_member_picker_eligible(object_session(g), g)
     via = {}
     if g.members:
         from sqlalchemy import select as _select
@@ -199,8 +229,57 @@ def create_group(
 
 
 @router.get("/{group_id}")
-def get_group(group_id: int, db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    return _detail(_group_or_404(db, group_id))
+def get_group(group_id: int, db: Session = Depends(get_db), actor: User = Depends(require_admin)):
+    detail = _detail(_group_or_404(db, group_id))
+    detail["member_csv_preview_eligible"] = bool(
+        detail["staged_member_picker_eligible"] and _can_preview_group_members(db, actor)
+    )
+    return detail
+
+
+@router.post("/{group_id}/members/import-preview")
+def preview_group_members(
+    group_id: int, body: GroupMemberPreviewBody, response: Response,
+    db: Session = Depends(get_db), actor: User = Depends(require_admin),
+) -> GroupMemberPreview:
+    """Resolve ordinary active candidates without changing this group or its members."""
+    from backend.app.users.csv_routes import _UPDATE_IDENTIFIERS, _preview_targets
+
+    if not _can_preview_group_members(db, actor):
+        raise HTTPException(status_code=403, detail="Group CSV preview is not available")
+    group = _group_or_404(db, group_id, load_members=False)
+    if not _regular_group_member_picker_eligible(db, group):
+        raise HTTPException(status_code=403, detail="Group CSV preview is not available")
+
+    try:
+        headers, rows = csvio.read(body.csv)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Could not read the CSV. Check its format and 500-row limit.") from exc
+    if not rows or not headers or not set(headers) <= _UPDATE_IDENTIFIERS:
+        raise HTTPException(status_code=422, detail="Use only id, email, or username columns and include at least one row.")
+
+    ids, targets = _preview_targets(db, rows)
+    frequencies = Counter(ids)
+    ordinary = {uid for uid, user in targets.items()
+                if frequencies[uid] == 1 and user.status == "active" and not (user.is_admin or user.is_super_admin)}
+    members = set()
+    if ordinary:
+        membership = user_group_association.c
+        ordinary.difference_update(uid for (uid,) in db.query(AdminRoleAssignment.user_id)
+                                   .filter(AdminRoleAssignment.user_id.in_(ordinary)).all())
+        ordinary.difference_update(uid for (uid,) in db.query(membership.user_id)
+                                   .join(GroupAdminRole, GroupAdminRole.group_id == membership.group_id)
+                                   .filter(membership.user_id.in_(ordinary)).all())
+        members = {uid for (uid,) in db.query(membership.user_id)
+                   .filter(membership.group_id == group.id, membership.user_id.in_(ordinary))}
+    response.headers["Cache-Control"] = "no-store"
+    return GroupMemberPreview(total=len(rows), results=[
+        GroupMemberPreviewRow(
+            line=row["_line"],
+            status="unavailable" if uid not in ordinary else "already_member" if uid in members else "eligible",
+        )
+        for row, uid in zip(rows, ids, strict=True)
+    ])
 
 
 @router.patch("/{group_id}")
@@ -292,7 +371,7 @@ def add_member(
     actor: User = Depends(require_admin),
 ):
     g = _group_or_404(db, group_id)
-    if body.staged_picker and not _staged_member_picker_eligible(db, g):
+    if body.staged_picker and not _regular_group_member_picker_eligible(db, g):
         raise HTTPException(status_code=409, detail=_STAGED_PICKER_CHANGED)
     if g.is_system_group:
         raise HTTPException(status_code=403, detail="System groups cannot be modified")
