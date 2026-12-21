@@ -79,12 +79,12 @@ export function ProvisioningDetail({ id, embedded = false, onRemoved, onAssignme
     return () => clearInterval(t);
   }, [refresh, refreshWork]);
 
-  async function run(fn: () => Promise<unknown>, ok?: string) {
+  async function run(fn: () => Promise<unknown>, ok?: string, refreshAfter = refresh) {
     setMsg(null);
     try {
       await fn();
       if (ok) setMsg({ ok: true, text: ok });
-      refresh();
+      refreshAfter();
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : "Failed" });
     }
@@ -201,7 +201,7 @@ export function ProvisioningDetail({ id, embedded = false, onRemoved, onAssignme
                   <td className={td}>{t.op === "delete_remote" ? "remove" : "sync"} {t.resource_type} #{t.user_id ?? t.group_id}</td>
                   <td className={td}><Badge tone={stateTone(t.status)}>{t.status}</Badge>{t.attempts > 1 && <span className="ml-2 text-xs text-muted-foreground">{t.attempts} attempts</span>}{t.last_error && <div className="mt-1 text-xs text-bad">{t.last_error}</div>}</td>
                   <td className={td}>{t.result ?? "—"}</td>
-                  <td className={td}>{canEdit && t.status === "failed" && <Button size="sm" variant="outline" onClick={() => run(() => http(`/admin/provisioning-apps/${id}/tasks/${t.id}/retry`, { method: "POST" }), "Retry queued")}>Retry</Button>}</td></tr>))}
+                  <td className={td}>{canEdit && t.status === "failed" && <Button size="sm" variant="outline" onClick={() => run(() => http(`/admin/provisioning-apps/${id}/tasks/${t.id}/retry`, { method: "POST" }), "Retry queued. Follow its progress in Activity; the summary above is a snapshot.", refreshWork)}>Retry</Button>}</td></tr>))}
               </tbody></table></div>
           )}
         </CardContent>
