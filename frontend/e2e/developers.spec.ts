@@ -30,8 +30,15 @@ test("Developers uses the curated static reference with accurate examples and do
   await expect(page.getByLabel("javascript example")).toContainText("res.text()");
 
   await page.getByRole("tab", { name: "Postman & OpenAPI" }).click();
-  const [collectionFile] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download-postman").click()]);
-  const collection = JSON.parse(readFileSync((await collectionFile.path())!, "utf8"));
+  const downloadCollection = async () => {
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download-postman").click()]);
+    return readFileSync((await file.path())!);
+  };
+  await page.clock.setFixedTime(new Date("2026-01-01T00:00:00Z"));
+  const collectionBytes = await downloadCollection();
+  await page.clock.setFixedTime(new Date("2026-01-02T00:00:00Z"));
+  expect(await downloadCollection()).toEqual(collectionBytes);
+  const collection = JSON.parse(collectionBytes.toString("utf8"));
   expect(collection.info.schema).toContain("v2.1.0");
   expect(collection.variable).toEqual([{ key: "baseUrl", value: "" }, { key: "scimToken", value: "" }]);
   const items = collection.item.flatMap((folder: { item: unknown[] }) => folder.item);
