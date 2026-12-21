@@ -13,8 +13,10 @@ it("shows summary counts, unavailable counts, and the existing System Log filter
   ], total: 2 });
   render(<DirectoryImportsPage />);
   const row = (await screen.findByText("2026-12-17 20:00:00")).closest("tr")!;
-  expect(within(row).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2026-12-17 20:00:00", "3", "1", "2", "No"]);
-  expect(screen.getByText("Counts unavailable for this run")).toBeInTheDocument();
+  expect(within(row).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2026-12-17 20:00:00", "#1", "3", "1", "2", "No"]);
+  expect(screen.getByText("2 recorded runs in this UTC window")).toBeInTheDocument();
+  const unavailable = screen.getByText("Counts unavailable for this run").closest("tr")!;
+  expect(within(unavailable).getByRole("cell", { name: "#2" })).toBeInTheDocument();
   expect(screen.getByRole("link")).toHaveAttribute("href", "/admin/audit?action=USERS_IMPORTED");
 });
 
@@ -24,6 +26,7 @@ it("offers retry and reloads when the date range changes", async () => {
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText("No recorded import summaries in this date range.")).toBeInTheDocument();
+  expect(screen.getByText("0 recorded runs in this UTC window")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Date range"), { target: { value: "30" } });
   expect(api.http).toHaveBeenLastCalledWith("/admin/audit/reports/directory-imports?days=30&page=1");
 });
@@ -62,8 +65,9 @@ it("opts into mixed counts only, keeps distinct log shortcuts and resets paginat
   expect(await screen.findByText("Page 2")).toBeInTheDocument();
   changeMode("mixed");
   const mixed = (await screen.findByText("2026-12-17 20:00:00")).closest("tr")!;
-  expect(within(mixed).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2026-12-17 20:00:00", "7", "2", "5"]);
-  expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Completed (UTC)", "Selected", "Created", "Updated"]);
+  expect(within(mixed).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2026-12-17 20:00:00", "#1", "7", "2", "5"]);
+  expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Completed (UTC)", "Summary event ID", "Selected", "Created", "Updated"]);
+  expect(screen.getByText("27 recorded runs in this UTC window")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /mixed summaries/ })).toHaveAttribute("href", "/admin/audit?action=USERS_MIXED_IMPORTED");
   expect(screen.getByText("Page 1")).toBeInTheDocument();
   expect(api.http).toHaveBeenLastCalledWith(base + "days=7&page=1&mode=mixed");
@@ -89,9 +93,9 @@ it("does not show late or mismatched summaries and renders malformed mixed data 
   changeMode("mixed");
   expect(await screen.findAllByText("Counts unavailable for this run")).toHaveLength(4);
   const valid = screen.getByText("2026-12-12 20:00:00").closest("tr")!;
-  expect(within(valid).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2026-12-12 20:00:00", "7", "0", "7"]);
+  expect(within(valid).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2026-12-12 20:00:00", "#6", "7", "0", "7"]);
   const zero = screen.getByText("2026-12-11 20:00:00").closest("tr")!;
-  expect(within(zero).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2026-12-11 20:00:00", "0", "0", "0"]);
+  expect(within(zero).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2026-12-11 20:00:00", "#7", "0", "0", "0"]);
   await act(async () => resolveLegacy({ items: [{ ...legacyRow, timestamp: "2026-12-10T20:00:00Z" }], total: 1, as_of: anchor }));
   expect(screen.queryByText("2026-12-10 20:00:00")).not.toBeInTheDocument();
   expect(screen.queryByText("should never render")).not.toBeInTheDocument();
