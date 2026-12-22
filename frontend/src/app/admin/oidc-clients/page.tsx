@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge, PageHeader, fieldClass, fmt } from "@/components/bits";
 import { useCurrentUser } from "@/components/auth-guard";
+import { cn } from "@/lib/utils";
 import { http } from "@/lib/http";
 import type { OidcClient } from "@/lib/types";
 
@@ -119,7 +120,7 @@ export default function OidcClientsPage() {
                 {draft.auth_method === "private_key_jwt" && (
                   <div className="space-y-2">
                     <Label htmlFor="c-jwks">Public keys (JWKS JSON, every key needs a kid)</Label>
-                    <textarea id="c-jwks" className={fieldClass + " h-28 font-mono"} placeholder='{"keys":[{"kty":"EC","crv":"P-256","kid":"key-1","x":"…","y":"…"}]}' value={draft.jwks} onChange={(e) => setDraft({ ...draft, jwks: e.target.value })} />
+                    <textarea id="c-jwks" className={cn(fieldClass, "border-muted-foreground") + " h-28 font-mono"} placeholder='{"keys":[{"kty":"EC","crv":"P-256","kid":"key-1","x":"…","y":"…"}]}' value={draft.jwks} onChange={(e) => setDraft({ ...draft, jwks: e.target.value })} />
                   </div>
                 )}
               </fieldset>
@@ -128,22 +129,22 @@ export default function OidcClientsPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="c-sscopes">Scopes (one per line)</Label>
-                  <textarea id="c-sscopes" className={fieldClass + " h-24 font-mono"} placeholder="invoices:read" value={draft.service_scopes} onChange={(e) => setDraft({ ...draft, service_scopes: e.target.value })} />
+                  <textarea id="c-sscopes" className={cn(fieldClass, "border-muted-foreground") + " h-24 font-mono"} placeholder="invoices:read" value={draft.service_scopes} onChange={(e) => setDraft({ ...draft, service_scopes: e.target.value })} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="c-audiences">Audiences / resources (one per line)</Label>
-                  <textarea id="c-audiences" className={fieldClass + " h-24 font-mono"} placeholder="https://api.example.com" value={draft.audiences} onChange={(e) => setDraft({ ...draft, audiences: e.target.value })} />
+                  <textarea id="c-audiences" className={cn(fieldClass, "border-muted-foreground") + " h-24 font-mono"} placeholder="https://api.example.com" value={draft.audiences} onChange={(e) => setDraft({ ...draft, audiences: e.target.value })} />
                 </div>
               </div>
             ) : (<>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="c-redirects">Redirect URIs (one per line)</Label>
-                <textarea id="c-redirects" className={fieldClass + " h-24 font-mono"} placeholder="https://app.example.com/callback" value={draft.redirect_uris} onChange={(e) => setDraft({ ...draft, redirect_uris: e.target.value })} />
+                <textarea id="c-redirects" className={cn(fieldClass, "border-muted-foreground") + " h-24 font-mono"} placeholder="https://app.example.com/callback" value={draft.redirect_uris} onChange={(e) => setDraft({ ...draft, redirect_uris: e.target.value })} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="c-logout">Post-logout redirect URIs (optional)</Label>
-                <textarea id="c-logout" className={fieldClass + " h-24 font-mono"} value={draft.post_logout} onChange={(e) => setDraft({ ...draft, post_logout: e.target.value })} />
+                <textarea id="c-logout" className={cn(fieldClass, "border-muted-foreground") + " h-24 font-mono"} value={draft.post_logout} onChange={(e) => setDraft({ ...draft, post_logout: e.target.value })} />
               </div>
             </div>
             <fieldset className="space-y-2">
