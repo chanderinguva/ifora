@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { fieldClass } from "@/components/bits";
+import { fieldClass, selectFieldClass } from "@/components/bits";
+import { cn } from "@/lib/utils";
 import { http, qs, type Page } from "@/lib/http";
 import type { AppSummary } from "@/lib/applications";
 import type { User } from "@/lib/types";
@@ -29,14 +30,14 @@ export function AppMetadataFields({ value, onChange }: { value: Meta; onChange: 
     <div className="grid gap-3 sm:grid-cols-2" data-testid="app-metadata">
       <div className="space-y-1">
         <Label htmlFor="am-owner">Owner</Label>
-        <select id="am-owner" className={fieldClass} value={value.owner_user_id ?? ""} onChange={(e) => onChange({ owner_user_id: e.target.value ? Number(e.target.value) : null })}>
+        <select id="am-owner" className={selectFieldClass} value={value.owner_user_id ?? ""} onChange={(e) => onChange({ owner_user_id: e.target.value ? Number(e.target.value) : null })}>
           <option value="">No owner</option>
           {owners.map((u) => <option key={u.id} value={u.id}>{u.first_name} {u.last_name} ({u.email})</option>)}
         </select>
       </div>
       <div className="space-y-1">
         <Label htmlFor="am-sens">Sensitivity</Label>
-        <select id="am-sens" className={fieldClass} value={value.sensitivity ?? ""} onChange={(e) => onChange({ sensitivity: (e.target.value || null) as Meta["sensitivity"] })}>
+        <select id="am-sens" className={selectFieldClass} value={value.sensitivity ?? ""} onChange={(e) => onChange({ sensitivity: (e.target.value || null) as Meta["sensitivity"] })}>
           <option value="">Not set</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
         </select>
       </div>
@@ -50,7 +51,7 @@ export function AppMetadataFields({ value, onChange }: { value: Meta; onChange: 
       </div>
       <div className="space-y-1 sm:col-span-2">
         <Label htmlFor="am-attrs">Attributes (key=value per line)</Label>
-        <textarea id="am-attrs" rows={3} className={fieldClass} placeholder={"vendor=Acme\ncost_center=CC-100"} value={attrs} onChange={(e) => setAttrText(e.target.value)} />
+        <textarea id="am-attrs" rows={3} className={cn(fieldClass, "border-muted-foreground")} placeholder={"vendor=Acme\ncost_center=CC-100"} value={attrs} onChange={(e) => setAttrText(e.target.value)} />
       </div>
     </div>
   );
