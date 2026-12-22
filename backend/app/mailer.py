@@ -23,6 +23,8 @@ def send(msg: EmailMessage, timeout: float = 10) -> None:
     """Send one message. Raises smtplib.SMTPException / OSError on failure."""
     if "send" in overrides:
         return overrides["send"](msg)
+    if settings.SMTP_USERNAME and not (settings.SMTP_STARTTLS or settings.SMTP_IMPLICIT_TLS):
+        raise smtplib.SMTPException("SMTP authentication requires STARTTLS or implicit TLS.")
     if settings.SMTP_IMPLICIT_TLS:  # SMTPS (port 465): TLS from the first byte, certificate and hostname verified
         conn = smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, timeout=timeout, context=ssl.create_default_context())
     else:
