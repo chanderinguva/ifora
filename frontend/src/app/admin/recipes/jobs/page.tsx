@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge, PageHeader, Pager, fieldClass, fmt, td, th } from "@/components/bits";
+import { Badge, PageHeader, Pager, selectFieldClass, fmt, td, th } from "@/components/bits";
 import { JobView, RecipeTabs } from "@/components/recipe-bits";
 import { http, pageQs, qs, type Page } from "@/lib/http";
 import { statusTone, type Job, type RecipeSummary } from "@/lib/recipes";
@@ -123,11 +123,11 @@ export default function JobHistoryPage() {
       <PageHeader title="Recipes" />
       <RecipeTabs />
       <div className="mb-4 flex flex-wrap gap-2">
-        <select aria-label="Filter by recipe" className={fieldClass + " !w-56"} value={recipeId} onChange={(e) => { setPage(1); setRecipeId(e.target.value); }}>
+        <select aria-label="Filter by recipe" className={selectFieldClass + " !w-56"} value={recipeId} onChange={(e) => { setPage(1); setRecipeId(e.target.value); }}>
           <option value="">All recipes</option>
           {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </select>
-        <select aria-label="Filter by status" className={fieldClass + " !w-44"} value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }}>
+        <select aria-label="Filter by status" className={selectFieldClass + " !w-44"} value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }}>
           <option value="">Any status</option>
           {["queued", "running", "waiting", "succeeded", "failed", "cancelled"].map((s) => <option key={s} value={s}>{s}</option>)}
         </select>

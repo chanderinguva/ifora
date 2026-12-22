@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge, PageHeader, Pager, fieldClass, fmt, mono, td, th, tr } from "@/components/bits";
+import { Badge, PageHeader, Pager, selectFieldClass, fmt, mono, td, th, tr } from "@/components/bits";
 import { useCurrentUser } from "@/components/auth-guard";
 import { http, pageQs, qs, type Page } from "@/lib/http";
 import { AttrField, toApi } from "@/components/attr-field";
@@ -107,7 +107,7 @@ export default function UsersPage() {
         />
         <select
           aria-label="Filter by status"
-          className={fieldClass + " max-w-[10rem]"}
+          className={selectFieldClass + " max-w-[10rem]"}
           value={status}
           onChange={(e) => {
             setStatus(e.target.value);
@@ -119,7 +119,7 @@ export default function UsersPage() {
         </select>
         <select
           aria-label="Filter by role"
-          className={fieldClass + " max-w-[14rem]"}
+          className={selectFieldClass + " max-w-[14rem]"}
           value={role}
           onChange={(e) => {
             setRole(e.target.value);

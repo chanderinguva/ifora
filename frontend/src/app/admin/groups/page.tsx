@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge, PageHeader, Pager, fieldClass, td, th } from "@/components/bits";
+import { Badge, PageHeader, Pager, selectFieldClass, td, th } from "@/components/bits";
 import { GroupMetadataFields, EMPTY_META, metaBody, type Meta } from "@/components/group-metadata";
 import { http, pageQs, qs, type Page } from "@/lib/http";
 import type { Group } from "@/lib/types";
@@ -92,7 +92,7 @@ export default function GroupsPage() {
       )}
       <div className="mb-4 flex flex-wrap gap-2">
         <Input aria-label="Search groups" placeholder="Search groups" className="max-w-xs" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
-        <select aria-label="Filter by type" className={fieldClass + " w-48"} value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}>
+        <select aria-label="Filter by type" className={selectFieldClass + " w-48"} value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}>
           <option value="">All types</option>
           {["team", "project", "app_access", "role", "push", "app", "other"].map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
         </select>

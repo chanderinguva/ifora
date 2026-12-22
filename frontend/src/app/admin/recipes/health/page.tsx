@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge, PageHeader, fieldClass, td, th } from "@/components/bits";
+import { Badge, PageHeader, selectFieldClass, td, th } from "@/components/bits";
 import { RecipeTabs } from "@/components/recipe-bits";
 import { http } from "@/lib/http";
 import type { Metrics } from "@/lib/recipes";
@@ -35,7 +35,7 @@ export default function RecipeHealthPage() {
       )}
       <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
         <label htmlFor="h-win">Window</label>
-        <select id="h-win" className={fieldClass + " !w-36"} value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+        <select id="h-win" className={selectFieldClass + " !w-36"} value={hours} onChange={(e) => setHours(Number(e.target.value))}>
           {[1, 6, 24, 72, 168].map((h) => <option key={h} value={h}>{h} hour{h > 1 ? "s" : ""}</option>)}
         </select>
         {m && <span className="text-muted-foreground" data-testid="queue-summary">Queue: {m.queue.queued} queued, {m.queue.waiting} waiting for approval{m.queue.oldest_queued_age_seconds !== null ? `, oldest queued ${secs(m.queue.oldest_queued_age_seconds)}` : ""}</span>}

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { PageHeader, fieldClass, td, th } from "@/components/bits";
+import { PageHeader, selectFieldClass, td, th } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { http } from "@/lib/http";
 
@@ -67,13 +67,13 @@ export default function DirectoryImportsPage() {
       </p>
       <div className="mb-4 flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2 text-sm">Import mode
-          <select className={fieldClass} value={mode} onChange={(event) => { setMode(event.target.value === "mixed" ? "mixed" : "create_only"); resetPage(); }}>
+          <select className={selectFieldClass} value={mode} onChange={(event) => { setMode(event.target.value === "mixed" ? "mixed" : "create_only"); resetPage(); }}>
             <option value="create_only">Create-only</option>
             <option value="mixed">Mixed create/update</option>
           </select>
         </label>
         <label className="flex items-center gap-2 text-sm">Date range
-          <select className={fieldClass} value={days} onChange={(event) => { setDays(event.target.value); resetPage(); }}>
+          <select className={selectFieldClass} value={days} onChange={(event) => { setDays(event.target.value); resetPage(); }}>
             <option value="7">Last 7 days</option>
             <option value="30">Last 30 days</option>
           </select>

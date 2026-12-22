@@ -102,13 +102,13 @@ export default function SecurityPolicyPage() {
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <label htmlFor="sp-email-members" className="text-sm font-medium">People</label>
-              <select id="sp-email-members" data-testid="sp-email-members" className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={p.email_otp_members} onChange={(e) => set({ email_otp_members: e.target.value as Policy["email_otp_members"] })}>
+              <select id="sp-email-members" data-testid="sp-email-members" className="h-9 w-full rounded-md border border-muted-foreground bg-background px-2 text-sm" value={p.email_otp_members} onChange={(e) => set({ email_otp_members: e.target.value as Policy["email_otp_members"] })}>
                 <option value="off">Off</option><option value="allowed">Allowed — people may turn it on</option>
               </select>
             </div>
             <div className="space-y-1">
               <label htmlFor="sp-email-admins" className="text-sm font-medium">Administrators</label>
-              <select id="sp-email-admins" data-testid="sp-email-admins" className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={p.email_otp_admins} onChange={(e) => set({ email_otp_admins: e.target.value as Policy["email_otp_admins"] })}>
+              <select id="sp-email-admins" data-testid="sp-email-admins" className="h-9 w-full rounded-md border border-muted-foreground bg-background px-2 text-sm" value={p.email_otp_admins} onChange={(e) => set({ email_otp_admins: e.target.value as Policy["email_otp_admins"] })}>
                 <option value="off">Off</option><option value="allowed">Allowed</option><option value="required">Required — admin functions stay off until enrolled</option>
               </select>
             </div>
@@ -120,13 +120,13 @@ export default function SecurityPolicyPage() {
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <label htmlFor="sp-push-members" className="text-sm font-medium">People</label>
-              <select id="sp-push-members" data-testid="sp-push-members" className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={p.push_members} onChange={(e) => set({ push_members: e.target.value as Policy["push_members"] })}>
+              <select id="sp-push-members" data-testid="sp-push-members" className="h-9 w-full rounded-md border border-muted-foreground bg-background px-2 text-sm" value={p.push_members} onChange={(e) => set({ push_members: e.target.value as Policy["push_members"] })}>
                 <option value="off">Off</option><option value="allowed">Allowed — people may register a browser</option>
               </select>
             </div>
             <div className="space-y-1">
               <label htmlFor="sp-push-admins" className="text-sm font-medium">Administrators</label>
-              <select id="sp-push-admins" data-testid="sp-push-admins" className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={p.push_admins} onChange={(e) => set({ push_admins: e.target.value as Policy["push_admins"] })}>
+              <select id="sp-push-admins" data-testid="sp-push-admins" className="h-9 w-full rounded-md border border-muted-foreground bg-background px-2 text-sm" value={p.push_admins} onChange={(e) => set({ push_admins: e.target.value as Policy["push_admins"] })}>
                 <option value="off">Off</option><option value="allowed">Allowed</option><option value="required">Required — admin functions stay off until a device is registered</option>
               </select>
             </div>
