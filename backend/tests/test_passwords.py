@@ -77,3 +77,14 @@ def test_failed_login_does_not_touch_a_weak_hash(db):
     assert Api().login("weak2@example.com", "Wrong-Passw0rd!!").status_code == 401
     db.expire_all()
     assert db.get(User, u.id).password_hash == weak
+
+
+def test_existing_long_password_remains_usable_at_login(db):
+    # Existing password hashes may predate any future input-length policy.
+    password = STRONG * 70
+    user = make_user(db, "legacy-long@example.com", password=password)
+    api = Api()
+    response = api.login(user.email, password)
+    assert response.status_code == 200
+    assert response.json()["success"] is True
+    assert api.get("/me").json()["user"]["email"] == user.email
