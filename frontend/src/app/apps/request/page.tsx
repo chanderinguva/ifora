@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Badge, PageHeader, fieldClass, fmt } from "@/components/bits";
+import { Badge, PageHeader, selectFieldClass, fmt } from "@/components/bits";
 import { AppIcon } from "@/components/app-icon";
 import { http } from "@/lib/http";
 
@@ -84,7 +84,7 @@ export default function RequestAccess() {
             </label>
             <label className="space-y-1 text-sm font-medium">
               <span>Request status</span>
-              <select className={fieldClass} value={status} onChange={(e) => setStatus(e.target.value as CatalogStatus)}>
+              <select className={selectFieldClass} value={status} onChange={(e) => setStatus(e.target.value as CatalogStatus)}>
                 <option value="all">All apps</option>
                 <option value="available">Available to request</option>
                 <option value="pending">Pending request</option>
@@ -113,7 +113,7 @@ export default function RequestAccess() {
                 <textarea id={`why-${a.id}`} className="w-full rounded-md border bg-background p-2 text-sm" rows={2} maxLength={500} required={a.reason_required} value={reason} onChange={(e) => setReason(e.target.value)} />
                 {a.durations.length > 0 && (<>
                   <label className="block text-xs text-muted-foreground" htmlFor={`days-${a.id}`}>How long do you need it?</label>
-                  <select id={`days-${a.id}`} className="w-full rounded-md border bg-background p-2 text-sm" value={days} onChange={(e) => setDays(e.target.value)}>
+                  <select id={`days-${a.id}`} className="w-full rounded-md border border-muted-foreground bg-background p-2 text-sm" value={days} onChange={(e) => setDays(e.target.value)}>
                     {a.durations.map((d) => <option key={d} value={d}>{d} days</option>)}
                   </select>
                 </>)}

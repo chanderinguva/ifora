@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { PageHeader, Pager, fieldClass, fmt, td, th } from "@/components/bits";
+import { PageHeader, Pager, selectFieldClass, fmt, td, th } from "@/components/bits";
 import { API_URL } from "@/lib/api";
 import { http, pageQs, qs, type Page } from "@/lib/http";
 import type { AuditEvent } from "@/lib/types";
@@ -178,11 +178,11 @@ export default function AuditPage() {
 
       <div className="mb-3 flex flex-wrap items-end gap-2" data-testid="audit-filters">
         <Input aria-label="Search events" placeholder="Search action, actor, IP, details…" className="w-72" value={f.q} onChange={(e) => set({ q: e.target.value })} />
-        <select aria-label="Filter by action" className={fieldClass + " w-56"} value={f.action} onChange={(e) => set({ action: e.target.value })}>
+        <select aria-label="Filter by action" className={selectFieldClass + " w-56"} value={f.action} onChange={(e) => set({ action: e.target.value })}>
           <option value="">All actions</option>
           {actions.map((a) => <option key={a} value={a}>{a}</option>)}
         </select>
-        <select ref={timeRangeSelect} aria-label="Time range" className={fieldClass + " w-44"} value={editingRange ? "custom" : f.range} onChange={(e) => {
+        <select ref={timeRangeSelect} aria-label="Time range" className={selectFieldClass + " w-44"} value={editingRange ? "custom" : f.range} onChange={(e) => {
           if (e.target.value === "custom") setEditingRange(true);
           else { clearCustom(); set({ range: e.target.value }); }
         }}>
