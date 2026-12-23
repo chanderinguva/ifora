@@ -5,6 +5,7 @@
   login EMAIL PASSWORD                       exit 0 only if sign-in succeeds with a session and CSRF token
 """
 import sys
+import json
 
 import httpx
 
@@ -46,6 +47,35 @@ def main(argv):
                 print(f"create group {g}: HTTP {r.status_code} {r.text[:160]}")
                 sys.exit(1)
         print(f"seeded {n} users and 3 groups")
+        return
+    if cmd == "marker":
+        email, password, marker = args
+        if marker not in ("before", "after"):
+            sys.exit("invalid marker")
+        sign_in(c, email, password)
+        r = c.post("/admin/groups", json={"name": "Drill recovery marker " + marker})
+        if r.status_code != 201:
+            sys.exit(f"marker creation failed: HTTP {r.status_code}")
+        value = r.json()
+        print(json.dumps({"id": value["id"], "created_at": value["created_at"]}))
+        return
+    if cmd == "recover-markers":
+        email, password, before, after = args
+        sign_in(c, email, password)
+        expected_before, expected_after = json.loads(before), json.loads(after)
+        r = c.get("/admin/groups/" + str(expected_before["id"]))
+        if (r.status_code != 200 or r.json()["name"] != "Drill recovery marker before"
+                or r.json()["created_at"] != expected_before["created_at"]):
+            sys.exit("pre-backup marker missing or changed")
+        if c.get("/admin/groups/" + str(expected_after["id"])).status_code != 404:
+            sys.exit("post-backup marker unexpectedly restored")
+        print("verified pre-backup marker; post-backup marker absent")
+        return
+    if cmd == "ready":
+        r = httpx.get("http://localhost:8000/health/ready", timeout=10)
+        if r.status_code != 200 or r.json() != {"status": "ready"}:
+            sys.exit("destination dependency readiness failed")
+        print("destination ready")
         return
     if cmd == "login":
         sign_in(c, *args)

@@ -12,6 +12,7 @@ from typing import Dict, Iterable, List, Tuple
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import func
+from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.config import settings
 from backend.app.db import SessionLocal
@@ -44,11 +45,14 @@ META = {
     "identityforge_provisioning_oldest_queued_seconds": ("gauge", "Age of the oldest queued provisioning task."),
     "identityforge_users": ("gauge", "Users by status."),
     "identityforge_active_sessions": ("gauge", "Unexpired, unrevoked sessions."),
+    "identityforge_database_up": ("gauge", "Database dependency probe passed."),
+    "identityforge_migrations_at_head": ("gauge", "Database migration head matches application."),
+    "identityforge_redis_up": ("gauge", "Redis dependency probe passed."),
     "identityforge_ratelimit_redis_errors_total": ("counter", "Redis errors seen by the rate limiter in this API process."),
 }
 
 
-def collect() -> List[Sample]:
+def collect(*, include_db: bool = True) -> List[Sample]:
     from backend.app.provisioning.models import ProvisioningLink, ProvisioningTask
     from backend.app.recipes import engine
     from backend.app.recipes.models import RecipeJob
@@ -56,31 +60,36 @@ def collect() -> List[Sample]:
 
     now = datetime.now(timezone.utc)
     s: List[Sample] = []
-    db = SessionLocal()
+    db = SessionLocal() if include_db else None
     try:
-        with unscoped(db):
-            for st, n in db.query(RecipeJob.status, func.count()).filter(RecipeJob.mode == "live").group_by(RecipeJob.status):
-                s.append(("identityforge_recipe_jobs", {"status": st}, n))
-            s.append(("identityforge_recipe_jobs_failed_24h", {}, db.query(func.count(RecipeJob.id)).filter(
-                RecipeJob.mode == "live", RecipeJob.status == "failed", RecipeJob.created_at > now - timedelta(hours=24)).scalar() or 0))
-            oldest = db.query(func.min(RecipeJob.next_run_at)).filter(RecipeJob.mode == "live", RecipeJob.status == "queued").scalar()
-            s.append(("identityforge_recipe_queue_oldest_seconds", {}, max((now - oldest).total_seconds(), 0) if oldest else 0))
-            seen = engine.worker_last_seen()
-            s.append(("identityforge_recipe_worker_up", {}, 1 if seen and (now - seen).total_seconds() < engine.HEARTBEAT_STALE_SECONDS else 0))
-            for app_id, st, n in db.query(ProvisioningTask.app_id, ProvisioningTask.status, func.count()).group_by(ProvisioningTask.app_id, ProvisioningTask.status):
-                s.append(("identityforge_provisioning_tasks", {"app_id": str(app_id), "status": st}, n))
-            for app_id, st, n in db.query(ProvisioningLink.app_id, ProvisioningLink.state, func.count()).group_by(ProvisioningLink.app_id, ProvisioningLink.state):
-                s.append(("identityforge_provisioning_links", {"app_id": str(app_id), "state": st}, n))
-            q = db.query(func.min(ProvisioningTask.next_run_at)).filter(ProvisioningTask.status == "queued").scalar()
-            s.append(("identityforge_provisioning_oldest_queued_seconds", {}, max((now - q).total_seconds(), 0) if q else 0))
-            for st, n in db.query(User.status, func.count()).group_by(User.status):
-                s.append(("identityforge_users", {"status": st}, n))
-            from backend.app.auth.session import Session as UserSession  # noqa: WPS433
+        if db is not None:
+            with unscoped(db):
+                for st, n in db.query(RecipeJob.status, func.count()).filter(RecipeJob.mode == "live").group_by(RecipeJob.status):
+                    s.append(("identityforge_recipe_jobs", {"status": st}, n))
+                s.append(("identityforge_recipe_jobs_failed_24h", {}, db.query(func.count(RecipeJob.id)).filter(
+                    RecipeJob.mode == "live", RecipeJob.status == "failed", RecipeJob.created_at > now - timedelta(hours=24)).scalar() or 0))
+                oldest = db.query(func.min(RecipeJob.next_run_at)).filter(RecipeJob.mode == "live", RecipeJob.status == "queued").scalar()
+                s.append(("identityforge_recipe_queue_oldest_seconds", {}, max((now - oldest).total_seconds(), 0) if oldest else 0))
+                seen = engine.worker_last_seen()
+                s.append(("identityforge_recipe_worker_up", {}, 1 if seen and (now - seen).total_seconds() < engine.HEARTBEAT_STALE_SECONDS else 0))
+                for app_id, st, n in db.query(ProvisioningTask.app_id, ProvisioningTask.status, func.count()).group_by(ProvisioningTask.app_id, ProvisioningTask.status):
+                    s.append(("identityforge_provisioning_tasks", {"app_id": str(app_id), "status": st}, n))
+                for app_id, st, n in db.query(ProvisioningLink.app_id, ProvisioningLink.state, func.count()).group_by(ProvisioningLink.app_id, ProvisioningLink.state):
+                    s.append(("identityforge_provisioning_links", {"app_id": str(app_id), "state": st}, n))
+                q = db.query(func.min(ProvisioningTask.next_run_at)).filter(ProvisioningTask.status == "queued").scalar()
+                s.append(("identityforge_provisioning_oldest_queued_seconds", {}, max((now - q).total_seconds(), 0) if q else 0))
+                for st, n in db.query(User.status, func.count()).group_by(User.status):
+                    s.append(("identityforge_users", {"status": st}, n))
+                from backend.app.auth.session import Session as UserSession  # noqa: WPS433
 
-            s.append(("identityforge_active_sessions", {}, db.query(func.count(UserSession.id)).filter(
-                UserSession.status == "active", UserSession.expires_at > now).scalar() or 0))
+                s.append(("identityforge_active_sessions", {}, db.query(func.count(UserSession.id)).filter(
+                    UserSession.status == "active", UserSession.expires_at > now).scalar() or 0))
+    except SQLAlchemyError:
+        # Omit partial/stale DB-derived samples rather than fabricate zero values.
+        s.clear()
     finally:
-        db.close()
+        if db is not None:
+            db.close()
     from backend.app import ratelimit
 
     rl = ratelimit.stats()
@@ -96,4 +105,13 @@ def metrics(request: Request):
     scheme, _, given = (request.headers.get("authorization") or "").partition(" ")
     if scheme.lower() != "bearer" or not hmac.compare_digest(given.encode(), token.encode()):
         raise HTTPException(status_code=401, detail="Unauthorized", headers={"WWW-Authenticate": "Bearer"})
-    return PlainTextResponse(_fmt(collect(), META), media_type="text/plain; version=0.0.4; charset=utf-8")
+    from backend.app.health import dependency_status
+    dependencies = dependency_status()
+    samples = collect(include_db=dependencies["database"])
+    samples += [
+        ("identityforge_database_up", {}, int(dependencies["database"])),
+        ("identityforge_migrations_at_head", {}, int(dependencies["migrations"])),
+        ("identityforge_redis_up", {}, int(dependencies["redis"])),
+    ]
+    body = _fmt(samples, META) + request.app.state.request_metrics.render()
+    return PlainTextResponse(body, media_type="text/plain; version=0.0.4; charset=utf-8")

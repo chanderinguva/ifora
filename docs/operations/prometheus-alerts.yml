@@ -1,0 +1,41 @@
+# Illustrative pilot thresholds. Review traffic baselines and recovery goals before enabling.
+groups:
+  - name: ifora-local-operations
+    rules:
+      - alert: IforaPasswordLoginFailureSpike
+        expr: sum(rate(identityforge_password_login_requests_total{outcome="rejected"}[5m])) * 60 > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Sustained rejected password login requests
+          description: Review identity policy and account lockout events without changing throttling.
+      - alert: IforaWorkerQueueLag
+        expr: max(identityforge_recipe_queue_oldest_seconds) > 300 or max(identityforge_provisioning_oldest_queued_seconds) > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: A worker queue has sustained lag
+          description: Check worker heartbeat, due jobs, dependencies and retry state.
+      - alert: IforaHttpServerErrorRate
+        expr: |
+          (
+            sum(rate(identityforge_http_requests_total{status_class="5xx"}[5m]))
+            / clamp_min(sum(rate(identityforge_http_requests_total[5m])), 0.001)
+          ) > 0.05
+          and sum(rate(identityforge_http_requests_total[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Sustained HTTP server errors on Ifora
+          description: Review bounded route-template status counters and local trace IDs.
+      - alert: IforaRedisDown
+        expr: identityforge_redis_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Ifora Redis dependency probe is failing
+          description: Review the Redis service and fail-closed login behavior.

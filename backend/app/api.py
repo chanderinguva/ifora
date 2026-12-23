@@ -37,7 +37,7 @@ class TenantIssuerMiddleware:
     (tenancy.issuer()) and answer 404 for an unknown host before any route runs. Single-tenant mode: a no-op. Only the
     Host header is read; X-Forwarded-Host and friends are ignored."""
 
-    OPEN_PATHS = ("/health",)  # probes carry arbitrary Host headers
+    OPEN_PATHS = ("/health", "/health/live", "/health/ready")  # exact probe paths carry arbitrary Host headers
 
     def __init__(self, app):
         self.app = app
@@ -118,7 +118,17 @@ def create_app() -> FastAPI:
     # Health check endpoint
     from backend.app.metrics import router as metrics_router
 
+    from backend.app.health import dependency_status
     app.include_router(metrics_router)
+
+    @app.get("/health/live", include_in_schema=False)
+    def health_live():
+        return {"status": "healthy"}
+
+    @app.get("/health/ready", include_in_schema=False)
+    def health_ready():
+        ready = all(dependency_status().values())
+        return JSONResponse({"status": "ready" if ready else "not-ready"}, status_code=200 if ready else 503)
 
     @app.get("/health", include_in_schema=False)
     async def health():
@@ -293,6 +303,13 @@ def create_app() -> FastAPI:
     app.include_router(slack_idea_router, prefix="/api/v1")
     for r in (users_mixed_csv_router, users_csv_router, users_router, groups_router, profiles_router, avatar_router, audit_router, dashboard_router, setup_checklist_router, mfa_router, passkey_router, role_router, stepup_router):
         app.include_router(r, prefix="/api/v1")
+
+    # Capture only trusted route declarations; unmatched and early failures use a fixed sentinel.
+    from backend.app.request_observability import RequestMetrics, RequestObservabilityMiddleware, route_templates
+    app.state.request_metrics = RequestMetrics(route_templates(app.routes))
+    from backend.app.tracing import RequestTracing
+    app.state.request_tracing = RequestTracing(settings.OTEL_TRACING_ENABLED)
+    app.add_middleware(RequestObservabilityMiddleware, metrics=app.state.request_metrics, tracing=app.state.request_tracing)
 
     return app
 

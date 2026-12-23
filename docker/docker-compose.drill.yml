@@ -1,11 +1,12 @@
 # Throwaway stack for scripts/restore-drill.sh (IFORA-21). Never used for real data.
-# Deliberately has no container_name and publishes no ports, so two copies (project ifora-drill-src and
-# ifora-drill-dst) run beside the real stack without touching its containers, ports or volumes.
+# Deliberately has no container_name and publishes no ports, so two copies (unique per-run ifora-drill-<run>-src and
+# ifora-drill-<run>-dst) run beside the real stack without touching its containers, ports or volumes.
 # Every secret comes from a temporary env file the drill generates; nothing here is reusable elsewhere.
 name: ifora-drill
 
 services:
   postgres:
+    pull_policy: never
     image: postgres:16-alpine@sha256:1fb72075a1de85a1d39de23c2da81baef1b71bf5c0b61a14cbbfdb072a6246d9
     environment:
       POSTGRES_USER: ifora
@@ -20,6 +21,7 @@ services:
       retries: 20
 
   redis:
+    pull_policy: never
     image: redis:7-alpine@sha256:c5d34a98396a4775e223c74e929162c35c5a2182901ba26b50ade939941ce14b
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -28,6 +30,7 @@ services:
       retries: 20
 
   backend-api:
+    pull_policy: never
     image: ${IFORA_DRILL_API_IMAGE:?set by scripts/restore-drill.sh}
     depends_on:
       postgres:
@@ -55,3 +58,8 @@ services:
 
 volumes:
   postgres_data:
+
+# The drill never needs external traffic or publishes a host port.
+networks:
+  default:
+    internal: true
