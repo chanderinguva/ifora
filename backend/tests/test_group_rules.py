@@ -214,16 +214,38 @@ def test_rule_managed_membership_cannot_be_removed_by_hand(db, admin):
 def test_deactivate_and_delete_remove_only_rule_memberships(db, admin):
     gid = new_group(admin)
     manual = dept(db, "m@example.com", "Other")
-    dept(db, "s@example.com", "Sales")
-    admin.post(f"/admin/groups/{gid}/members", {"user_id": manual.id})
+    managed = [dept(db, f"s{i}@example.com", "Sales") for i in range(2)]
+    assert admin.post(f"/admin/groups/{gid}/members", {"user_id": manual.id}).status_code == 201
     rid = make_rule(admin, gid)
-    assert set(members(admin, gid)) == {"m@example.com", "s@example.com"}
-    assert admin.post(f"/admin/group-rules/{rid}/deactivate").json()["removed"] == 1
-    assert set(members(admin, gid)) == {"m@example.com"}
-    admin.post(f"/admin/group-rules/{rid}/activate")
-    assert set(members(admin, gid)) == {"m@example.com", "s@example.com"}
-    assert admin.delete(f"/admin/group-rules/{rid}").json()["removed"] == 1
-    assert set(members(admin, gid)) == {"m@example.com"}
+    expected = {manual.email, *(u.email for u in managed)}
+    actor = ("user", str(admin.user.id))
+    seen = set()
+    for action, apply in (("GROUP_RULE_DEACTIVATED", lambda: admin.post(f"/admin/group-rules/{rid}/deactivate")),
+                          ("GROUP_RULE_DELETED", lambda: admin.delete(f"/admin/group-rules/{rid}"))):
+        assert set(members(admin, gid)) == expected
+        result = apply()
+        assert result.status_code == 200 and result.json()["removed"] == 2
+        assert set(members(admin, gid)) == {manual.email}
+
+        records = admin.get(f"/admin/audit?action=GROUP_MEMBER_REMOVED&target_type=group&target_id={gid}")
+        assert records.status_code == 200
+        events = [e for e in records.json()["Resources"] if e["id"] not in seen]
+        assert len(events) == 2 and {e["metadata"]["user_id"] for e in events} == {u.id for u in managed}
+        for event in events:
+            assert (event["actor_type"], event["actor_id"]) == actor
+            assert (event["target_type"], event["target_id"], event["metadata"]["via_rule"]) == ("group", str(gid), rid)
+        seen.update(e["id"] for e in events)
+        assert len(records.json()["Resources"]) == len(seen)
+
+        summary = admin.get(f"/admin/audit?action={action}&target_type=group_rule&target_id={rid}")
+        assert summary.status_code == 200
+        event, = summary.json()["Resources"]
+        assert (event["actor_type"], event["actor_id"]) == actor
+        assert (event["target_type"], event["target_id"]) == ("group_rule", str(rid))
+        assert event["metadata"]["removed"] == len(events)
+        if action == "GROUP_RULE_DEACTIVATED":
+            assert admin.post(f"/admin/group-rules/{rid}/activate").status_code == 200
+    assert len(seen) == 4
     assert admin.get("/admin/groups").json()["Resources"][0]["member_count"] == 1
 
 
