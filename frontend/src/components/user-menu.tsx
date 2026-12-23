@@ -121,7 +121,7 @@ export function UserMenu({
                 type="password"
                 autoComplete="current-password"
                 autoFocus
-                className="flex h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-9 w-full rounded-md border border-muted-foreground bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 value={pw}
                 onChange={(e) => setPw(e.target.value)}
               />

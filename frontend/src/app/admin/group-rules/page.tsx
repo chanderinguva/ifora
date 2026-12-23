@@ -99,7 +99,7 @@ export default function GroupRulesPage() {
       <PageHeader title="Group rules">
         <Button variant="outline" onClick={() => run(() => download("/admin/group-rules/template", "group-rules-template.json"), "Template downloaded: edit it, then Import")}>Download template</Button>
         <Button variant="outline" onClick={() => run(() => download("/admin/group-rules/export", "group-rules.json"), "Rules exported")}>Export</Button>
-        <label className="inline-flex h-10 cursor-pointer items-center rounded-md border px-4 text-sm font-medium hover:bg-accent">
+        <label className="inline-flex h-10 cursor-pointer items-center rounded-md border px-4 text-sm font-medium hover:bg-accent focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
           Import
           <input type="file" accept="application/json,.json" className="sr-only" data-testid="rules-import"
             onChange={(e) => {

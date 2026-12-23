@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/display";
 
 export const fieldClass =
-  "flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "flex h-9 w-full rounded-md border border-muted-foreground bg-background px-3 py-2 text-sm ring-offset-background transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 export const selectFieldClass = cn(fieldClass, "border-muted-foreground");
 
 /** Identifiers, versions, timestamps and counts: mono, muted, aligned. */

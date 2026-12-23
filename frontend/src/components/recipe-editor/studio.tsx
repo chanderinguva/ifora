@@ -162,7 +162,7 @@ function AddMenu({ options, onPick, disabled, label, empty }: { options: StepMen
       {open && (
         <div role="menu" className="absolute top-8 z-20 w-72 rounded-xl border bg-popover p-2 shadow-md dark:shadow-none" data-testid="studio-menu">
           <input autoFocus aria-label="Search steps" placeholder="Search steps…" value={q} onChange={(e) => setQ(e.target.value)}
-            className="mb-2 h-8 w-full rounded-md border bg-background px-2 text-sm" />
+            className="mb-2 h-8 w-full rounded-md border border-muted-foreground bg-background px-2 text-sm" />
           <div className="max-h-72 overflow-auto">
             {([
               { title: "Actions", rows: shown.filter((o) => o.kind === "action" && !o.group) },
@@ -503,7 +503,7 @@ export function Studio(props: Props) {
                   <section aria-label="Step options" className="space-y-3 border-t pt-4">
                     <div className="space-y-1"><Label htmlFor="step-note">Note (optional)</Label>
                       <textarea id="step-note" rows={2} maxLength={300} placeholder="Why this step exists. Shown on the card; never used when the recipe runs." value={located.step.note ?? ""}
-                        onChange={(e) => edit(replaceStep(def, { ...located.step, note: e.target.value || null }), true)} className="w-full rounded-md border bg-background px-3 py-2 text-sm" /></div>
+                        onChange={(e) => edit(replaceStep(def, { ...located.step, note: e.target.value || null }), true)} className="w-full rounded-md border border-muted-foreground bg-background px-3 py-2 text-sm" /></div>
                     {isAction && (
                       <div className="grid gap-3">
                         <div className="space-y-1"><Label>If this step fails</Label>

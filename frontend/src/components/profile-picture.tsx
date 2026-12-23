@@ -51,7 +51,7 @@ export function ProfilePicture({ user }: { user: User }) {
   return (
     <div className="flex items-center gap-4" data-testid="profile-picture">
       <Avatar user={{ ...user, avatar_etag: etag }} size={64} />
-      <div className="space-y-1">
+      <div className="space-y-1 has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring has-[input:focus-visible]:ring-offset-2">
         <div className="flex gap-2">
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => input.current?.click()}>
             {etag ? "Change picture" : "Upload picture"}

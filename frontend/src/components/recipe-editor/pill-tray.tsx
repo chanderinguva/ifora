@@ -51,7 +51,7 @@ export function PillTray({ pills }: { pills: Pill[] }) {
   return (
     <div className="space-y-2 border-t pt-3" data-testid="pill-tray">
       <div className="text-sm font-medium">Data you can use here</div>
-      <input aria-label="Search data" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} className="h-8 w-full rounded border bg-background px-2 text-sm" />
+      <input aria-label="Search data" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} className="h-8 w-full rounded border border-muted-foreground bg-background px-2 text-sm" />
       {note && <p className="text-xs text-muted-foreground" role="note">{note}</p>}
       <div className="max-h-80 space-y-2 overflow-auto">
         {groups.map(([g, list]) => (
@@ -66,7 +66,7 @@ export function PillTray({ pills }: { pills: Pill[] }) {
         <details className="text-sm" data-testid="formula-functions">
           <summary className="cursor-pointer font-medium">Formula functions ({fns.length})</summary>
           <p className="mt-1 text-xs text-muted-foreground">Type <code>{"{{="}</code> in a field to write a formula, e.g. <code>{"{{= upper(trigger.user.username) }}"}</code>. Click a function to insert it.</p>
-          <input aria-label="Search functions" placeholder="Search functions…" value={fq} onChange={(e) => setFq(e.target.value)} className="my-2 h-8 w-full rounded border bg-background px-2 text-sm" />
+          <input aria-label="Search functions" placeholder="Search functions…" value={fq} onChange={(e) => setFq(e.target.value)} className="my-2 h-8 w-full rounded border border-muted-foreground bg-background px-2 text-sm" />
           <ul className="max-h-60 space-y-1 overflow-auto">
             {shownFns.map((f) => (
               <li key={f.name}>

@@ -61,7 +61,7 @@ export default function BrandingPage() {
         <div className="space-y-1"><Label htmlFor="b-tag">Sign-in page message</Label><Input id="b-tag" maxLength={160} placeholder="Shown above the sign-in form" value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} /></div>
         <div className="space-y-1"><Label htmlFor="b-color">Primary colour</Label>
           <div className="flex items-center gap-2">
-            <input type="color" aria-label="Pick a colour" className="h-10 w-12 cursor-pointer rounded border bg-background" value={colorOk && form.primary_color ? form.primary_color : "#0f172a"} onChange={(e) => setForm({ ...form, primary_color: e.target.value })} />
+            <input type="color" aria-label="Pick a colour" className="h-10 w-12 cursor-pointer rounded border border-muted-foreground bg-background" value={colorOk && form.primary_color ? form.primary_color : "#0f172a"} onChange={(e) => setForm({ ...form, primary_color: e.target.value })} />
             <Input id="b-color" className="w-40 font-mono" placeholder="#1a73e8" maxLength={7} value={form.primary_color} onChange={(e) => setForm({ ...form, primary_color: e.target.value })} />
             {form.primary_color && <Button variant="ghost" size="sm" onClick={() => setForm({ ...form, primary_color: "" })}>Use default</Button>}
           </div>
