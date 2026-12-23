@@ -1,0 +1,74 @@
+rule_files:
+  - prometheus-alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'identityforge_password_login_requests_total{outcome="rejected"}'
+        values: '0+10x15'
+      - series: 'identityforge_recipe_queue_oldest_seconds'
+        values: '400+0x15'
+      - series: 'identityforge_provisioning_oldest_queued_seconds'
+        values: '0+0x15'
+      - series: 'identityforge_http_requests_total{method="GET",route="/synthetic/{id}",status_class="5xx"}'
+        values: '0+20x15'
+      - series: 'identityforge_http_requests_total{method="GET",route="/synthetic/{id}",status_class="2xx"}'
+        values: '0+100x15'
+      - series: 'identityforge_redis_up{instance="synthetic"}'
+        values: '0+0x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: IforaPasswordLoginFailureSpike
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Sustained rejected password login requests
+              description: Review identity policy and account lockout events without changing throttling.
+      - eval_time: 12m
+        alertname: IforaWorkerQueueLag
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: A worker queue has sustained lag
+              description: Check worker heartbeat, due jobs, dependencies and retry state.
+      - eval_time: 12m
+        alertname: IforaHttpServerErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Sustained HTTP server errors on Ifora
+              description: Review bounded route-template status counters and local trace IDs.
+      - eval_time: 12m
+        alertname: IforaRedisDown
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: synthetic}
+            exp_annotations:
+              summary: Ifora Redis dependency probe is failing
+              description: Review the Redis service and fail-closed login behavior.
+  - interval: 1m
+    input_series:
+      - series: 'identityforge_password_login_requests_total{outcome="rejected"}'
+        values: '0+1x15'
+      - series: 'identityforge_recipe_queue_oldest_seconds'
+        values: '10+0x15'
+      - series: 'identityforge_provisioning_oldest_queued_seconds'
+        values: '20+0x15'
+      - series: 'identityforge_http_requests_total{method="GET",route="/synthetic/{id}",status_class="5xx"}'
+        values: '0+1x15'
+      - series: 'identityforge_http_requests_total{method="GET",route="/synthetic/{id}",status_class="2xx"}'
+        values: '0+100x15'
+      - series: 'identityforge_redis_up{instance="synthetic"}'
+        values: '1+0x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: IforaPasswordLoginFailureSpike
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: IforaWorkerQueueLag
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: IforaHttpServerErrorRate
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: IforaRedisDown
+        exp_alerts: []

@@ -160,6 +160,7 @@ async def complete_login(db: Session, request: Request, response: Response, user
         request=request,
     )
     logger.info("login.success", user_id=user.id)
+    request.scope["ifora.login_outcome"] = "session"
 
     return {
         "success": True,
@@ -250,6 +251,7 @@ async def login_endpoint(
 
     if user.status == "password_expired":
         # Only someone who already knows the password learns this; the UI then offers the change-password form.
+        request.scope["ifora.login_outcome"] = "password_change_required"
         return {"success": False, "password_change_required": True}
 
     if user.status != "active":
@@ -266,6 +268,7 @@ async def login_endpoint(
     if factors:
         # Password was right, but no session until the second factor is proven.
         raw = mfa_service.issue_challenge(db, user)
+        request.scope["ifora.login_outcome"] = "mfa_required"
         return {
             "success": False,
             "mfa_required": True,
