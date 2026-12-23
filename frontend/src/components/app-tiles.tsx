@@ -105,7 +105,7 @@ export function AppTiles() {
           <div className="flex flex-wrap items-center justify-center gap-1 border-t bg-muted/30 p-2">
             <Button type="button" variant="ghost" size="sm" aria-label={`Move ${a.name} earlier`} onClick={() => put(a.id, { move: "earlier" })}><ArrowUp className="h-3.5 w-3.5" /></Button>
             <Button type="button" variant="ghost" size="sm" aria-label={`Move ${a.name} later`} onClick={() => put(a.id, { move: "later" })}><ArrowDown className="h-3.5 w-3.5" /></Button>
-            <select aria-label={`Section for ${a.name}`} className="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-xs" value={p.section_id ?? ""}
+            <select aria-label={`Section for ${a.name}`} className="h-9 w-full min-w-0 rounded-md border border-muted-foreground bg-background px-2 text-xs" value={p.section_id ?? ""}
               onChange={(e) => put(a.id, e.target.value ? { section_id: Number(e.target.value) } : { clear_section: true })}>
               <option value="">Other</option>
               {ov.sections.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}

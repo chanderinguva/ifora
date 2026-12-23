@@ -103,7 +103,7 @@ export default function AccessRequests() {
           </ul>
           <div className="flex flex-wrap items-center gap-2">
             {(["a", "b"] as const).map((k) => (
-              <select key={k} aria-label={`Application ${k.toUpperCase()}`} className="h-9 rounded-md border bg-background px-2 text-sm" value={pair[k]} onChange={(e) => setPair((p) => ({ ...p, [k]: e.target.value }))}>
+              <select key={k} aria-label={`Application ${k.toUpperCase()}`} className="h-9 rounded-md border border-muted-foreground bg-background px-2 text-sm" value={pair[k]} onChange={(e) => setPair((p) => ({ ...p, [k]: e.target.value }))}>
                 <option value="">Application {k.toUpperCase()}…</option>
                 {apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>

@@ -110,7 +110,7 @@ export default function RequestAccess() {
             {open === a.id && (
               <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); submit(a); }}>
                 <label className="text-xs text-muted-foreground" htmlFor={`why-${a.id}`}>Why do you need it?{a.reason_required ? " (required)" : " (optional)"}</label>
-                <textarea id={`why-${a.id}`} className="w-full rounded-md border bg-background p-2 text-sm" rows={2} maxLength={500} required={a.reason_required} value={reason} onChange={(e) => setReason(e.target.value)} />
+                <textarea id={`why-${a.id}`} className="w-full rounded-md border border-muted-foreground bg-background p-2 text-sm" rows={2} maxLength={500} required={a.reason_required} value={reason} onChange={(e) => setReason(e.target.value)} />
                 {a.durations.length > 0 && (<>
                   <label className="block text-xs text-muted-foreground" htmlFor={`days-${a.id}`}>How long do you need it?</label>
                   <select id={`days-${a.id}`} className="w-full rounded-md border border-muted-foreground bg-background p-2 text-sm" value={days} onChange={(e) => setDays(e.target.value)}>

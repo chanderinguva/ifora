@@ -188,7 +188,7 @@ export default function UserDetail() {
         {!isSelf && !user.is_super_admin && (
           <select
             aria-label="Set account status"
-            className="h-10 rounded-md border bg-background px-3 text-sm"
+            className="h-10 rounded-md border border-muted-foreground bg-background px-3 text-sm"
             value={user.status}
             disabled={protectedTarget}
             onChange={(e) => {
