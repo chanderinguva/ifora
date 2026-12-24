@@ -304,6 +304,16 @@ def test_application_disablement_revokes_the_stored_family(db, super_admin, user
                                     "require_assignment": True, "status": "inactive"})
     assert changed.status_code == 200, changed.text
     assert _stored_family(db, raw).revoked_at is not None
+    event = db.query(AuditEvent).filter_by(action="OIDC_ENTITLEMENT_WITHDRAWAL").one()
+    assert event.target_id == str(app["id"])
+    assert event.target_type == "application"
+    assert event.actor_id == str(super_admin.user.id)
+    assert event.event_metadata["application_id"] == app["id"]
+    assert event.event_metadata["reason"] == "application_disabled"
+    assert event.event_metadata["families_revoked"] == 1
+    assert event.event_metadata["outcome"] == "revoked"
+    assert event.event_metadata["correlation_id"]
+    assert raw not in repr(event.event_metadata)
 
 
 def test_user_suspension_revokes_the_stored_family(db, super_admin, user_api):
@@ -312,6 +322,16 @@ def test_user_suspension_revokes_the_stored_family(db, super_admin, user_api):
     changed = super_admin.patch(f"/admin/users/{user_api.user.id}", {"status": "suspended"})
     assert changed.status_code == 200, changed.text
     assert _stored_family(db, raw).revoked_at is not None
+    event = db.query(AuditEvent).filter_by(action="OIDC_ENTITLEMENT_WITHDRAWAL").one()
+    assert event.target_id == str(user_api.user.id)
+    assert event.target_type == "user"
+    assert event.actor_id == str(super_admin.user.id)
+    assert event.event_metadata["application_id"] == None
+    assert event.event_metadata["reason"] == "user_suspended"
+    assert event.event_metadata["families_revoked"] == 1
+    assert event.event_metadata["outcome"] == "revoked"
+    assert event.event_metadata["correlation_id"]
+    assert raw not in repr(event.event_metadata)
 
 
 def test_withdrawal_audit_counts_families_and_omits_credentials(db, super_admin, user_api):
