@@ -6,6 +6,7 @@ import json
 import pytest
 
 from backend.app.audit.model import AuditEvent
+from backend.app.recipes.models import Recipe, RecipeVersion
 from tests.recipe_helpers import definition, make_recipe, new_group, rkey, step  # noqa: F401
 
 HOOK = "https://hooks.slack.com/services/T000/B000/XXXXSECRETXXXX"
@@ -72,6 +73,21 @@ def test_import_refuses_unknown_references_and_bad_files(db, admin, rkey):
     huge["description"] = "x" * 250_000
     assert admin.post("/admin/recipes/import", {"document": huge, "name": "v"}).status_code == 413
     assert admin.post("/admin/recipes/import", {"document": doc}).status_code == 409           # same name as the source
+
+
+def test_invalid_import_preserves_existing_published_versions(db, admin, rkey):
+    rid = make_recipe(admin, definition("manual", [step("a", "log", {"message": "hello"})]), enable=False)
+    doc = admin.get(f"/admin/recipes/{rid}/export").json()
+    versions = db.query(RecipeVersion.id, RecipeVersion.recipe_id, RecipeVersion.version,
+                        RecipeVersion.definition, RecipeVersion.published_by, RecipeVersion.published_at)
+    before = versions.one()
+    assert before.recipe_id == rid and before.version == 1
+    doc["definition"]["steps"][0]["config"] = {}
+    r = admin.post("/admin/recipes/import", {"document": doc, "name": "Invalid copy"})
+    assert r.status_code == 422, r.text
+    db.expire_all()
+    assert versions.one() == before
+    assert db.query(Recipe.id).all() == [(rid,)]
 
 
 def test_import_cannot_smuggle_a_tainted_decision(db, admin, rkey):
