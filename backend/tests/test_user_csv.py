@@ -12,6 +12,8 @@ from backend.app.groups.model import Group
 from backend.app.users.model import User
 from backend.app.users import csv_routes
 from tests.conftest import Api, make_user
+from tests.test_tenancy import tenant_b  # noqa: F401
+from tests.test_tenant_issuers import multi  # noqa: F401
 
 
 def rows_of(text):
@@ -446,3 +448,38 @@ def test_existing_preview_rejects_ambiguous_case_normalized_username_even_with_v
         "errors": ["Cannot preview this row. Check the user identifiers and the fields or groups provided."],
         "profile_changes": [], "group_additions": [],
     }
+
+
+@pytest.mark.parametrize("mode", ["legacy", "mixed"])
+def test_csv_creates_same_email_independently_in_second_tenant(db, multi, mode):
+    """A legitimate tenant-B admin can import an ordinary local record with the same email."""
+    from tests.test_tenancy import b_session
+    from tests.test_tenant_issuers import client, host_of
+
+    email = "shared.fixture@example.com"
+    original = make_user(db, email, first_name="TenantA", username="shared.fixture")
+    original_values = (original.id, original.first_name, original.last_name, original.status, original.email, original.username)
+    with b_session(multi["b_id"]) as other:
+        actor = make_user(other, "tenant-b-admin@example.com", admin=True)
+        api = Api()
+        api.c = client(host_of(multi["b_slug"]))
+        assert api.login(actor.email).status_code == 200
+        data = "first_name,last_name,username,email\nTenantB,Import,shared.fixture," + email + "\n"
+        if mode == "legacy":
+            reviewed = imp(api, data)
+            assert reviewed.status_code == 200 and reviewed.json()["valid"] == 1
+            applied = imp(api, data, dry_run=False, plan_id=reviewed.json()["plan_id"])
+            assert applied.status_code == 200 and applied.json()["created"] == 1
+        else:
+            reviewed = api.post("/admin/users/mixed-import/preview", {"csv": data})
+            assert reviewed.status_code == 200 and reviewed.json()["results"][0]["status"] == "create"
+            applied = api.post("/admin/users/mixed-import/apply", {
+                "csv": data, "plan_id": reviewed.json()["plan_id"], "selected_lines": [2], "allow_create": True,
+            })
+            assert applied.status_code == 200 and applied.json()["results"] == [{"line": 2, "status": "created"}]
+        imported = other.query(User).filter_by(email=email).one()
+        assert imported.id != original.id and imported.tenant_id == multi["b_id"]
+        assert (imported.first_name, imported.last_name, imported.username, imported.status) == ("TenantB", "Import", "shared.fixture", "staged")
+    db.expire_all()
+    original = db.query(User).filter_by(email=email).one()
+    assert (original.id, original.first_name, original.last_name, original.status, original.email, original.username) == original_values
