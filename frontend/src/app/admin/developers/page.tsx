@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Download } from "lucide-react";
+import { Check, ChevronDown, Copy, Download } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,9 +37,12 @@ function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) 
 
 function Code({ text, label }: { text: string; label?: string }) {
   return (
-    <div className="relative">
-      <pre className="overflow-x-auto rounded-md border bg-muted/40 p-3 pr-20 font-mono text-xs leading-relaxed" aria-label={label}>{text}</pre>
-      <div className="absolute right-2 top-2"><CopyButton text={text} /></div>
+    <div className="overflow-hidden rounded-md border bg-muted/40">
+      <div className="flex items-center justify-between gap-2 border-b bg-card px-3 py-2">
+        <span className="text-xs font-medium text-muted-foreground">{label ?? "Example"}</span>
+        <CopyButton text={text} />
+      </div>
+      <pre tabIndex={0} className="overflow-x-auto p-3 font-mono text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" aria-label={label ?? "Code example"}>{text}</pre>
     </div>
   );
 }
@@ -49,32 +52,37 @@ function OperationRow({ op, open, onToggle }: { op: Operation; open: boolean; on
   const code = useMemo(() => (open ? snippets(op, EXAMPLE_ORIGIN) : null), [open, op]);
   return (
     <div className="border-b last:border-b-0" data-testid="api-op">
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent/40">
+      <button type="button" onClick={onToggle} aria-expanded={open} className={`flex w-full items-start gap-3 px-3 py-3 text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${open ? "bg-accent/40" : ""}`}>
         <Method m={op.method} />
-        <code className="min-w-0 flex-1 truncate text-sm">{op.path}</code>
-        <span className="hidden max-w-sm truncate text-sm text-muted-foreground md:block">{op.summary}</span>
+        <span className="min-w-0 flex-1 space-y-1">
+          <code className="block break-all text-sm font-medium">{op.path}</code>
+          <span className="block text-sm text-muted-foreground">{op.summary}</span>
+        </span>
+        <ChevronDown aria-hidden="true" className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && code && (
-        <div className="space-y-4 px-3 pb-4 pt-1">
+        <div className="min-w-0 space-y-4 px-3 pb-4 pt-3">
           {op.description && <p className="whitespace-pre-line text-sm text-muted-foreground">{op.description}</p>}
           <p className="text-xs text-muted-foreground">
             {op.scimBearer ? "Requires a SCIM provisioning token. An app API token or browser session is not accepted." : "No Ifora API credential required. Deployment access rules may still apply."}
           </p>
           {op.params.length > 0 && (
-            <div><h4 className="mb-1 text-sm font-semibold">Parameters</h4>
-              <table className="w-full text-left text-sm"><thead><tr><th className={th}>Name</th><th className={th}>In</th><th className={th}>Type</th><th className={th}>Description</th></tr></thead>
-                <tbody>{op.params.map((p) => <tr key={p.in + p.name}><td className={td}><code>{p.name}</code>{p.required && <span className="ml-1 text-xs text-bad">required</span>}</td><td className={td}>{p.in}</td><td className={td}>{p.type}</td><td className={td}>{p.description}</td></tr>)}</tbody></table></div>
+            <div><h3 className="mb-2 text-sm font-semibold">Parameters</h3>
+              <p className="mb-2 text-xs text-muted-foreground sm:hidden">Scroll horizontally to see all parameter columns.</p>
+              <div role="region" aria-label="Parameters table" tabIndex={0} className="overflow-x-auto rounded-md border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <table className="w-full min-w-[30rem] text-left text-sm"><thead><tr><th className={th}>Name</th><th className={th}>In</th><th className={th}>Type</th><th className={th}>Description</th></tr></thead>
+                <tbody>{op.params.map((p) => <tr key={p.in + p.name}><td className={td}><code>{p.name}</code>{p.required && <span className="ml-1 text-xs text-bad">required</span>}</td><td className={td}>{p.in}</td><td className={td}>{p.type}</td><td className={td}>{p.description}</td></tr>)}</tbody></table></div></div>
           )}
           {op.bodyFields && (
-            <div><h4 className="mb-1 text-sm font-semibold">Request body <span className="font-normal text-muted-foreground">{op.bodyContentType}</span></h4>
-              {op.bodyFields.length > 0 && <table className="mb-2 w-full text-left text-sm"><thead><tr><th className={th}>Field</th><th className={th}>Type</th><th className={th}>Description</th></tr></thead>
-                <tbody>{op.bodyFields.map((f) => <tr key={f.name}><td className={td}><code>{f.name}</code>{f.required && <span className="ml-1 text-xs text-bad">required</span>}</td><td className={td}>{f.type}</td><td className={td}>{f.description}</td></tr>)}</tbody></table>}
+            <div><h3 className="mb-2 text-sm font-semibold">Request body <span className="font-normal text-muted-foreground">{op.bodyContentType}</span></h3>
+              {op.bodyFields.length > 0 && <div role="region" aria-label="Request body table" tabIndex={0} className="mb-2 overflow-x-auto rounded-md border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><table className="w-full min-w-[24rem] text-left text-sm"><thead><tr><th className={th}>Field</th><th className={th}>Type</th><th className={th}>Description</th></tr></thead>
+                <tbody>{op.bodyFields.map((f) => <tr key={f.name}><td className={td}><code>{f.name}</code>{f.required && <span className="ml-1 text-xs text-bad">required</span>}</td><td className={td}>{f.type}</td><td className={td}>{f.description}</td></tr>)}</tbody></table></div>}
             </div>
           )}
-          <div><h4 className="mb-1 text-sm font-semibold">Responses</h4>
-            <ul className="text-sm">{op.responses.map((r) => <li key={r.code}><code>{r.code}</code> <span className="text-muted-foreground">{r.description}</span></li>)}</ul></div>
+          <div><h3 className="mb-2 text-sm font-semibold">Responses</h3>
+            <ul className="divide-y rounded-md border text-sm">{op.responses.map((r) => <li key={r.code} className="flex items-start gap-3 px-3 py-2"><code className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs">{r.code}</code><span className="min-w-0 text-muted-foreground">{r.description}</span></li>)}</ul></div>
           <div>
-            <div className="mb-2 flex gap-1" role="tablist" aria-label="Code sample language">
+            <div className="mb-2 flex flex-wrap gap-1" role="tablist" aria-label="Code sample language">
               {(["curl", "python", "javascript"] as const).map((l) => (
                 <Button key={l} type="button" size="sm" role="tab" aria-selected={lang === l} variant={lang === l ? "default" : "outline"} onClick={() => setLang(l)}>{l === "javascript" ? "JavaScript" : l === "python" ? "Python" : "cURL"}</Button>
               ))}
@@ -97,16 +105,18 @@ function Reference({ ops }: { ops: Operation[] }) {
     return ops.filter((o) => (tag === "all" || o.tag === tag) && (!needle || `${o.method} ${o.path} ${o.summary} ${o.tag}`.toLowerCase().includes(needle)));
   }, [ops, tag, q]);
   return (
-    <div className="grid gap-4 md:grid-cols-[14rem_1fr]">
-      <nav aria-label="API sections" className="md:sticky md:top-4 md:max-h-[80vh] md:self-start md:overflow-y-auto">
-        <ul className="space-y-0.5 text-sm">
+    <div className="grid min-w-0 gap-4 md:grid-cols-[14rem_minmax(0,1fr)]">
+      <nav aria-label="API sections" className="rounded-lg border bg-card p-3 md:sticky md:top-4 md:self-start">
+        <h2 className="mb-3 text-sm font-semibold">API sections</h2>
+        <ul className="grid grid-cols-2 gap-1 text-sm md:grid-cols-1">
           {[{ tag: "all", count: ops.length }, ...tags].map((t) => (
-            <li key={t.tag}><button type="button" onClick={() => setTag(t.tag)} aria-current={tag === t.tag} className={`flex w-full justify-between rounded px-2 py-1 text-left hover:bg-accent ${tag === t.tag ? "bg-accent font-medium" : ""}`}>
-              <span>{t.tag === "all" ? "All endpoints" : t.tag}</span><span className="text-muted-foreground">{t.count}</span></button></li>
+            <li key={t.tag}><button type="button" onClick={() => setTag(t.tag)} aria-current={tag === t.tag} className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${tag === t.tag ? "bg-selected font-medium text-selected-foreground" : ""}`}>
+              <span>{t.tag === "all" ? "All endpoints" : t.tag}</span><span className="shrink-0 tabular-nums">{t.count}</span></button></li>
           ))}
         </ul>
       </nav>
       <div className="min-w-0">
+        <h2 className="mb-3 text-sm font-semibold">Documented endpoints</h2>
         <Input aria-label="Search endpoints" placeholder="Search by path, method or summary" value={q} onChange={(e) => setQ(e.target.value)} className="mb-3" />
         <p className="mb-2 text-xs text-muted-foreground" role="status">{shown.length} of {ops.length} documented endpoints</p>
         <Card><CardContent className="p-0">
@@ -257,16 +267,20 @@ export default function Developers() {
   return (
     <div>
       <PageHeader title="Developers">{spec && <span className="text-sm text-muted-foreground">{spec.info.title} {spec.info.version} · {ops.length} documented endpoints</span>}</PageHeader>
-      <div className="mb-4 flex flex-wrap gap-1 border-b pb-2" role="tablist" aria-label="Developer sections">
+      <div className="mb-4 flex flex-wrap gap-1 rounded-lg border bg-card p-2" role="tablist" aria-label="Developer sections">
         {TABS.map(([k, label]) => <Button key={k} role="tab" aria-selected={tab === k} variant={tab === k ? "default" : "ghost"} size="sm" onClick={() => pick(k)}>{label}</Button>)}
       </div>
       <p className="mb-4 text-sm text-muted-foreground"><a className="underline" href={PUBLIC_DOCS}>Public API documentation</a> · Curated discovery and read-only SCIM reference.</p>
-      {error && <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert>}
+      {error && <Alert variant="destructive" className="mb-4"><AlertDescription className="space-y-1">
+        <p className="font-semibold">API reference unavailable</p>
+        <p>{error}</p>
+        <p>Getting started, SDK examples and MCP information are still available.</p>
+      </AlertDescription></Alert>}
       {tab === "start" && <GettingStarted />}
       {tab === "sdk" && <Sdks />}
       {tab === "mcp" && <Mcp />}
-      {tab === "reference" && (spec ? <Reference ops={ops} /> : !error && <p className="text-sm text-muted-foreground">Loading the API reference…</p>)}
-      {tab === "postman" && (spec ? <Downloads spec={spec} ops={ops} /> : !error && <p className="text-sm text-muted-foreground">Loading…</p>)}
+      {tab === "reference" && (spec ? <Reference ops={ops} /> : !error && <Card><CardContent className="p-4 text-sm text-muted-foreground" role="status">Loading the API reference…</CardContent></Card>)}
+      {tab === "postman" && (spec ? <Downloads spec={spec} ops={ops} /> : !error && <Card><CardContent className="p-4 text-sm text-muted-foreground" role="status">Loading…</CardContent></Card>)}
     </div>
   );
 }
