@@ -8,6 +8,7 @@ group rule, and an attribute used by a rule cannot be made user-editable.
 """
 
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -113,11 +114,82 @@ def by_key(db: Session) -> Dict[str, ProfileAttribute]:
     return {a.key: a for a in catalog(db)}
 
 
+@dataclass(frozen=True)
+class ProfileDefinitionSnapshot:
+    """Detached catalog definition, suitable for a private plan fingerprint."""
+
+    id: int
+    key: str
+    display_name: str
+    description: Optional[str]
+    data_type: str
+    enum_options: Optional[tuple[str, ...]]
+    user_editable: bool
+    built_in: bool
+    sort_order: int
+
+
+class CatalogSnapshotUnavailable(ValueError):
+    """A guarded caller cannot safely use the current catalog; do not seed or retry in this transaction."""
+
+
+def read_existing_catalog(db: Session) -> Dict[str, ProfileDefinitionSnapshot]:
+    """Read complete validated definitions without seeding, flushing, touching ORM objects or committing.
+
+    Call before business writes, with a tenant-bound transaction and any required external
+    coordination already acquired. This is a read-time snapshot, not a concurrency guard.
+    The caller must not have flushed business writes earlier in this transaction.
+    The existing seeding helpers are intentionally unchanged.
+    """
+    tid = db.info.get("tenant_id")
+    if db.info.get("unscoped") or not isinstance(tid, int) or isinstance(tid, bool) or tid <= 0:
+        raise CatalogSnapshotUnavailable("A tenant-scoped catalog is required")
+    if db.in_nested_transaction() or db.new or db.dirty or db.deleted:
+        raise CatalogSnapshotUnavailable("Read the catalog before staging changes")
+
+    # Column projection avoids identity-map refresh/dirty-state interaction. Do not auto-flush.
+    a = ProfileAttribute
+    with db.no_autoflush:
+        rows = db.query(a.id, a.key, a.display_name, a.description, a.data_type, a.enum_options,
+                        a.user_editable, a.built_in, a.sort_order).filter(
+                            a.tenant_id == tid,
+                        ).order_by(a.key, a.id).limit(MAX_ATTRIBUTES + 1).all()
+    if len(rows) > MAX_ATTRIBUTES:
+        raise CatalogSnapshotUnavailable("The catalog is incomplete or invalid")
+    defaults = {key: typ for key, _, typ, _, _ in DEFAULTS}
+    result: Dict[str, ProfileDefinitionSnapshot] = {}
+    for row in rows:
+        if (not KEY_RE.fullmatch(row.key) or row.key in RESERVED or row.key in result
+                or row.data_type not in DATA_TYPES or not row.display_name.strip()
+                or (row.key in defaults and (not row.built_in or row.data_type != defaults[row.key]))
+                or (row.key not in defaults and (row.built_in or row.data_type not in
+                                                ("string", "number", "boolean", "enum")))):
+            raise CatalogSnapshotUnavailable("The catalog is incomplete or invalid")
+        options = row.enum_options
+        if row.data_type == "enum":
+            if (not isinstance(options, list) or not 1 <= len(options) <= 50
+                    or any(not isinstance(v, str) or not v.strip() or v != v.strip() or len(v) > 100 for v in options)
+                    or len(set(options)) != len(options)
+                    or (row.key == "user_type" and DEFAULT_USER_TYPE not in options)):
+                raise CatalogSnapshotUnavailable("The catalog is incomplete or invalid")
+            options = tuple(options)
+        elif options is not None:
+            raise CatalogSnapshotUnavailable("The catalog is incomplete or invalid")
+        result[row.key] = ProfileDefinitionSnapshot(
+            id=row.id, key=row.key, display_name=row.display_name, description=row.description,
+            data_type=row.data_type, enum_options=options, user_editable=row.user_editable,
+            built_in=row.built_in, sort_order=row.sort_order,
+        )
+    if not defaults.keys() <= result.keys():
+        raise CatalogSnapshotUnavailable("The catalog is incomplete or invalid")
+    return result
+
+
 class AttributeError_(ValueError):
     """Invalid attribute value or definition; the message is safe to show."""
 
 
-def coerce_value(attr: ProfileAttribute, value: Any) -> Optional[Any]:
+def coerce_value(attr: ProfileAttribute | ProfileDefinitionSnapshot, value: Any) -> Optional[Any]:
     """Validate one value against its definition. Returns None for 'clear this attribute'."""
     if value is None or (isinstance(value, str) and value.strip() == ""):
         return None
