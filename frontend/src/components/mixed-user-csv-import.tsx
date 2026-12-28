@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ApiError, http } from "@/lib/http";
+import { cn } from "@/lib/utils";
 
 type RowStatus = "create" | "update" | "unchanged" | "unavailable";
 type Row = { line: number; status: RowStatus; errors?: string[]; profile_changes: string[]; group_additions: string[] };
@@ -23,6 +24,8 @@ export function MixedImportWarning({ onAcknowledge }: { onAcknowledge: () => voi
 }
 
 const ROW_LABELS: Record<RowStatus, string> = { create: "Create", update: "Update", unchanged: "Unchanged", unavailable: "Needs attention" };
+const ROW_ACCENT: Record<RowStatus, string> = { create: "border-l-primary", update: "border-l-good", unchanged: "border-l-muted-foreground", unavailable: "border-l-bad" };
+const ROW_COUNT_COLOR: Record<RowStatus, string> = { create: "text-primary", update: "text-good", unchanged: "text-muted-foreground", unavailable: "text-bad" };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
@@ -206,33 +209,43 @@ export function MixedUserCsvImport({ onClose, onImported, applyStatus, onApplySt
         Rows that need attention or are unchanged cannot be applied.
         This import never removes groups or deactivates users.
       </p>
-      <label className="flex flex-col gap-1 text-sm font-medium">
-        Mixed users CSV file
-        <input ref={fileInput} type="file" accept=".csv,text/csv" className="max-w-full" disabled={phase === "applying" || uncertain} onChange={(event) => pick(event.currentTarget)} />
-      </label>
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={!csv || phase !== "idle" || uncertain} onClick={check}>Preview CSV</Button>
-        <Button type="button" variant="ghost" disabled={phase === "applying"} onClick={onClose}>Close</Button>
+      <div className="space-y-3 rounded-lg border bg-background p-3 sm:p-4">
+        <label className="flex min-w-0 flex-col gap-2 text-sm font-medium">
+          Mixed users CSV file
+          <input ref={fileInput} type="file" accept=".csv,text/csv" className="w-full min-w-0 max-w-full rounded-md border border-muted-foreground bg-card p-1 text-sm font-normal file:mr-3 file:rounded file:border-0 file:bg-muted file:px-3 file:py-2 file:font-medium file:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50" disabled={phase === "applying" || uncertain} onChange={(event) => pick(event.currentTarget)} />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" disabled={!csv || phase !== "idle" || uncertain} onClick={check}>Preview CSV</Button>
+          <Button type="button" variant="ghost" disabled={phase === "applying"} onClick={onClose}>Close</Button>
+        </div>
       </div>
       {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
-      <p role="status" aria-atomic="true" className="text-sm">
+      <p role="status" aria-atomic="true" className={cn("text-sm", (phase !== "idle" || preview || receipt) && "rounded-lg border bg-muted/40 px-3 py-2 font-medium")}>
         {phase === "reading" ? "Reading CSV…" : phase === "previewing" ? "Previewing CSV…" : phase === "applying" ? "Applying selected rows…" : receipt
           ? `Import committed: ${receipt.results.filter((row) => row.status === "created").length} created, ${receipt.results.filter((row) => row.status === "updated").length} updated.`
           : preview ? `${preview.total} rows: ${count("create")} create, ${count("update")} update, ${count("unchanged")} unchanged, ${count("unavailable")} need attention. No changes were made.` : ""}
       </p>
-      {receipt && <ul aria-label="Committed CSV rows" className="divide-y rounded border">
-        {receipt.results.map((row) => <li key={row.line} className="p-3 text-sm">Line {row.line}: {row.status === "created" ? "Created" : "Updated"}</li>)}
+      {receipt && <ul aria-label="Committed CSV rows" className="divide-y overflow-hidden rounded-lg border">
+        {receipt.results.map((row) => <li key={row.line} className="border-l-4 border-l-good p-3 text-sm font-medium">Line {row.line}: {row.status === "created" ? "Created" : "Updated"}</li>)}
       </ul>}
       {preview && (
-        <fieldset className="space-y-3">
-          <legend className="mb-2 text-sm font-medium">Choose rows to apply</legend>
+        <fieldset className="min-w-0 space-y-3">
+          <legend className="mb-2 text-sm font-semibold">Choose rows to apply</legend>
+          <div aria-hidden="true" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(["create", "update", "unchanged", "unavailable"] as const).map((status) => (
+              <div key={status} className="min-w-0 rounded-md border bg-card p-2.5">
+                <div className={cn("text-xl font-semibold tabular-nums", ROW_COUNT_COLOR[status])}>{count(status)}</div>
+                <div className="text-xs font-medium text-muted-foreground">{ROW_LABELS[status]}</div>
+              </div>
+            ))}
+          </div>
           {count("create") > 0 && <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={allowCreate} onChange={(e) => allowNewUsers(e.target.checked)} />
             Allow selected new users to be created as staged, without invitations
           </label>}
-          <ol aria-label="Mixed CSV preview rows" className="divide-y rounded border">
+          <ol aria-label="Mixed CSV preview rows" className="divide-y overflow-hidden rounded-lg border">
             {preview.results.map((row) => (
-              <li key={row.line} className="space-y-1 p-3 text-sm">
+              <li key={row.line} className={cn("space-y-1 border-l-4 p-3 text-sm", ROW_ACCENT[row.status], selected.has(row.line) && "bg-selected")}>
                 {row.status === "create" || row.status === "update" ? <label className="flex items-start gap-2 font-medium">
                   <input type="checkbox" className="mt-1" checked={selected.has(row.line)} disabled={row.status === "create" && !allowCreate} onChange={(e) => updateSelection(row.line, e.target.checked)} />
                   Line {row.line}: {ROW_LABELS[row.status]}
@@ -252,11 +265,13 @@ export function MixedUserCsvImport({ onClose, onImported, applyStatus, onApplySt
               </li>
             ))}
           </ol>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={confirmed} disabled={!chosen.length} onChange={(e) => setConfirmed(e.target.checked)} />
-            I reviewed the selected rows and want to apply {chosenCreates} creates and {chosen.length - chosenCreates} updates
-          </label>
-          <Button type="button" disabled={!confirmed || !chosen.length} onClick={apply}>Apply selected rows</Button>
+          <div className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-3 sm:flex-row sm:items-center sm:justify-between">
+            <label className="flex min-w-0 items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1 shrink-0" checked={confirmed} disabled={!chosen.length} onChange={(e) => setConfirmed(e.target.checked)} />
+              I reviewed the selected rows and want to apply {chosenCreates} creates and {chosen.length - chosenCreates} updates
+            </label>
+            <Button className="w-full shrink-0 sm:w-auto" type="button" disabled={!confirmed || !chosen.length} onClick={apply}>Apply selected rows</Button>
+          </div>
         </fieldset>
       )}
     </div>

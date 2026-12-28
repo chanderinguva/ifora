@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { MixedImportWarning, MixedUserCsvImport, type MixedApplyStatus } from "@/components/mixed-user-csv-import";
 import { ExistingUserCsvPreview } from "@/components/existing-user-csv-preview";
@@ -113,11 +113,11 @@ export function ImportPanel({ onClose, onImported, onError, mixedStatus: pageMix
   return (
     <Card className="mb-6" data-testid="import-panel">
       <CardHeader>
-        <CardTitle>Import users from CSV</CardTitle>
-        <div className="flex flex-wrap gap-2 pt-2" role="group" aria-label="CSV mode">
-          <Button type="button" size="sm" variant={mode === "create" ? "default" : "outline"} aria-pressed={mode === "create"} disabled={busy || mixedBlocked} onClick={() => setMode("create")}>Create new users</Button>
-          <Button type="button" size="sm" variant={mode === "preview" ? "default" : "outline"} aria-pressed={mode === "preview"} disabled={busy || mixedBlocked} onClick={() => setMode("preview")}>Preview existing-user updates</Button>
-          <Button type="button" size="sm" variant={mode === "mixed" ? "default" : "outline"} aria-pressed={mode === "mixed"} disabled={busy || mixedBlocked} onClick={() => setMode("mixed")}>Create and update users</Button>
+        <h2 className="text-base font-semibold text-card-foreground">Import users from CSV</h2>
+        <div className="grid grid-cols-1 gap-2 pt-2 sm:grid-cols-3" role="group" aria-label="CSV mode">
+          <Button type="button" size="sm" className="h-auto min-h-8 whitespace-normal py-2 text-center" variant={mode === "create" ? "default" : "outline"} aria-pressed={mode === "create"} disabled={busy || mixedBlocked} onClick={() => setMode("create")}>Create new users</Button>
+          <Button type="button" size="sm" className="h-auto min-h-8 whitespace-normal py-2 text-center" variant={mode === "preview" ? "default" : "outline"} aria-pressed={mode === "preview"} disabled={busy || mixedBlocked} onClick={() => setMode("preview")}>Preview existing-user updates</Button>
+          <Button type="button" size="sm" className="h-auto min-h-8 whitespace-normal py-2 text-center" variant={mode === "mixed" ? "default" : "outline"} aria-pressed={mode === "mixed"} disabled={busy || mixedBlocked} onClick={() => setMode("mixed")}>Create and update users</Button>
         </div>
       </CardHeader>
       {mixedStatus === "uncertain" && <CardContent>
@@ -128,16 +128,19 @@ export function ImportPanel({ onClose, onImported, onError, mixedStatus: pageMix
           Required columns: first_name, last_name. Leave username and email empty to generate them from the naming convention. Existing users are never changed, and passwords and administrator rights cannot be imported.
           Up to {cols?.max_rows ?? 500} rows. <button type="button" className="underline underline-offset-4" onClick={template} data-testid="download-template">Download the template</button>.
         </p>
-        <div className="flex flex-wrap items-center gap-3">
-          <input ref={fileInput} type="file" accept=".csv,text/csv" aria-label="CSV file" data-testid="csv-file" disabled={busy || mixedBlocked} onChange={(e) => pick(e.currentTarget)} />
-          <label className="flex items-center gap-2 text-sm">
+        <div className="grid gap-3 rounded-lg border bg-background p-3 sm:grid-cols-2 sm:items-center sm:p-4">
+          <label className="flex min-w-0 flex-col gap-2 text-sm font-medium">
+            CSV file
+            <input ref={fileInput} type="file" accept=".csv,text/csv" aria-label="CSV file" data-testid="csv-file" className="w-full min-w-0 max-w-full rounded-md border border-muted-foreground bg-card p-1 text-sm font-normal file:mr-3 file:rounded file:border-0 file:bg-muted file:px-3 file:py-2 file:font-medium file:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50" disabled={busy || mixedBlocked} onChange={(e) => pick(e.currentTarget)} />
+          </label>
+          <label className="flex min-w-0 items-start gap-2 text-sm">
             <input type="checkbox" checked={invite} disabled={!cols?.email_configured || busy || mixedBlocked} onChange={(e) => { setInvite(e.target.checked); setResult(null); setError(""); }} />
             Email each new user an invitation {!cols?.email_configured && "(email is not configured)"}
           </label>
         </div>
         {!invite && <p className="text-xs text-muted-foreground">Without invitations, new users are created as <b>staged</b>; invite them later from their page.</p>}
         {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button disabled={!text || busy || reading || mixedBlocked} onClick={() => send(true)} data-testid="csv-check">{reading ? "Reading file…" : "Check file"}</Button>
           <Button disabled={!result?.dry_run || !result.plan_id || result.valid === 0 || busy || mixedBlocked} onClick={() => send(false)} data-testid="csv-import">
             {result?.dry_run && result.valid > 0 ? `Import ${result.valid} user${result.valid === 1 ? "" : "s"}` : "Import"}
@@ -150,9 +153,10 @@ export function ImportPanel({ onClose, onImported, onError, mixedStatus: pageMix
             : `CSV import result. ${result.created} created, ${result.invalid} with problems.`)}
         </div>
         {result && (
-          <div data-testid="csv-result" className="space-y-2">
+          <div data-testid="csv-result" className="space-y-2 rounded-lg border bg-background p-3 sm:p-4">
+            <h3 className="text-sm font-semibold">{result.dry_run ? "Preview results" : "Import receipt"}</h3>
             <p className="text-sm">
-              {fileName}: {result.total} rows, <Badge tone="good">{result.dry_run ? `${result.valid} eligible in this preview` : `${result.created} created`}</Badge>{" "}
+              <span className="break-all font-medium">{fileName}</span>: {result.total} rows, <Badge tone="good">{result.dry_run ? `${result.valid} eligible in this preview` : `${result.created} created`}</Badge>{" "}
               {result.invalid > 0 && <Badge tone="bad">{result.invalid} {result.dry_run ? "to skip" : "with problems"}</Badge>}
               {!result.dry_run && ` (${result.outcome})`}
             </p>
