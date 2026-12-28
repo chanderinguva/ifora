@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Badge, PageHeader, Pager, selectFieldClass, fmt, td, th } from "@/components/bits";
 import { JobView, RecipeTabs } from "@/components/recipe-bits";
 import { http, pageQs, qs, type Page } from "@/lib/http";
+import { cn } from "@/lib/utils";
 import { statusTone, type Job, type RecipeSummary } from "@/lib/recipes";
 
 function JobStatus({ job }: { job: Job }) {
@@ -64,8 +66,8 @@ function LinkedJobDetails({ jobId, onClose }: { jobId: number; onClose: () => vo
           {detail && detail !== "unavailable" ? `Job #${detail.id} · ${detail.recipe_name}` : "Job details"}
         </h2>
         <div className="flex flex-wrap gap-3">
-          {detail && detail !== "unavailable" && <button type="button" className="text-sm underline" onClick={copyLink}>Copy job link</button>}
-          <button type="button" className="text-sm underline" onClick={onClose}>Close</button>
+          {detail && detail !== "unavailable" && <button type="button" className="rounded-md border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={copyLink}>Copy job link</button>}
+          <button type="button" className="rounded-md border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={onClose}>Close</button>
         </div>
       </div>
       {detail === "unavailable" ? <p role="status">Job details unavailable</p>
@@ -119,20 +121,30 @@ export default function JobHistoryPage() {
   useEffect(() => { http<{ items: RecipeSummary[] }>("/admin/recipes").then((r) => setRecipes(r.items)).catch(() => {}); }, []);
 
   return (
-    <div>
+    <div className="min-w-0">
       <PageHeader title="Recipes" />
-      <RecipeTabs />
-      <div className="mb-4 flex flex-wrap gap-2">
-        <select aria-label="Filter by recipe" className={selectFieldClass + " !w-56"} value={recipeId} onChange={(e) => { setPage(1); setRecipeId(e.target.value); }}>
-          <option value="">All recipes</option>
-          {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-        </select>
-        <select aria-label="Filter by status" className={selectFieldClass + " !w-44"} value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }}>
-          <option value="">Any status</option>
-          {["queued", "running", "waiting", "succeeded", "failed", "cancelled"].map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <button className="rounded border px-3 text-sm" onClick={load}>Refresh</button>
-      </div>
+      <div className="[&_nav]:flex-wrap"><RecipeTabs /></div>
+      <section aria-labelledby="job-history-title" className="mb-4 rounded-xl border bg-card p-4">
+        <h2 id="job-history-title" className="font-semibold">Job history</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Review recipe runs and their recorded status.</p>
+        <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+          <label className="min-w-0 space-y-1 text-sm font-medium">
+            <span>Recipe</span>
+            <select aria-label="Filter by recipe" className={selectFieldClass} value={recipeId} onChange={(e) => { setPage(1); setRecipeId(e.target.value); }}>
+              <option value="">All recipes</option>
+              {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>
+          <label className="min-w-0 space-y-1 text-sm font-medium">
+            <span>Status</span>
+            <select aria-label="Filter by status" className={selectFieldClass} value={status} onChange={(e) => { setPage(1); setStatus(e.target.value); }}>
+              <option value="">Any status</option>
+              {["queued", "running", "waiting", "succeeded", "failed", "cancelled"].map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+          <Button type="button" variant="outline" onClick={load}>Refresh</Button>
+        </div>
+      </section>
       {worker && !worker.worker_running && (
         <Alert variant="warning" className="mb-4" data-testid="worker-warning"><AlertDescription>
           No recipe worker has reported in{worker.worker_last_seen ? ` since ${fmt(worker.worker_last_seen)}` : ""}. Queued jobs wait until one runs (<code>docker compose up -d recipes-worker</code>).
@@ -140,38 +152,42 @@ export default function JobHistoryPage() {
       )}
       {note && <Alert className="mb-4" role="status"><AlertDescription>{note}</AlertDescription></Alert>}
       {err && <Alert variant="destructive" className="mb-4"><AlertDescription>{err}</AlertDescription></Alert>}
-      <Card><CardContent className="overflow-x-auto p-0">
-        <table className="w-full" data-testid="jobs-table">
-          <thead className="border-b"><tr><th className={th}>Job</th><th className={th}>Recipe</th><th className={th}>Version / mode</th><th className={th}>Trigger</th><th className={th}>Status</th><th className={th}>Started</th><th className={th}></th></tr></thead>
+      <Card className="min-w-0 overflow-hidden"><CardContent className="p-0">
+        <p className="border-b px-4 py-2 text-xs text-muted-foreground lg:hidden">Scroll the table horizontally to see all columns and actions.</p>
+        <div role="region" aria-label="Job history table" tabIndex={0}
+          className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        <table className="w-full min-w-[56rem]" data-testid="jobs-table">
+          <thead className="border-b bg-muted/40"><tr><th className={th}>Job</th><th className={th}>Recipe</th><th className={th}>Version / mode</th><th className={th}>Trigger</th><th className={th}>Status</th><th className={th}>Started</th><th className={cn(th, "min-w-[11.5rem] text-right")}>Actions</th></tr></thead>
           <tbody>
             {data?.Resources.map((j) => (
-              <tr key={j.id} className="border-b last:border-0">
-                <td className={td}>#{j.id}{j.mode === "dry_run" ? " (test)" : ""}{j.rerun_of ? ` (re-run of #${j.rerun_of})` : ""}</td>
-                <td className={td}>{j.recipe_name ?? j.recipe_id}</td>
-                <td className={td}>{j.mode === "dry_run" ? "Draft validation" : `Published v${j.version ?? "?"}`}</td><td className={td}>{j.trigger_type}</td>
+              <tr key={j.id} className="border-b transition-colors last:border-0 hover:bg-muted/30 focus-within:bg-muted/30">
+                <td className={cn(td, "font-mono tabular-nums")}>#{j.id}{j.mode === "dry_run" ? " (test)" : ""}{j.rerun_of ? ` (re-run of #${j.rerun_of})` : ""}</td>
+                <td className={cn(td, "font-medium")}>{j.recipe_name ?? j.recipe_id}</td>
+                <td className={td}><span className="inline-block rounded-md bg-muted px-2 py-1 text-xs font-medium">{j.mode === "dry_run" ? "Draft validation" : `Published v${j.version ?? "?"}`}</span></td><td className={td}>{j.trigger_type}</td>
                 <td className={td}><JobStatus job={j} /></td>
                 <td className={td}>{j.started_at ? <time dateTime={j.started_at}>{fmt(j.started_at)}</time> : "Not started"}</td>
-                <td className={td + " space-x-3 text-right"}>
+                <td className={cn(td, "min-w-[11.5rem] text-right")}><div className="flex flex-wrap items-center justify-end gap-1">
                   {j.mode === "live" && (j.status === "failed" || j.status === "cancelled") && (
-                    <button className="underline underline-offset-4" onClick={() => { if (confirm("Run this job again? Steps that already took effect (HTTP calls, changes) will happen again.")) act(`/admin/recipes/jobs/${j.id}/rerun`, `Job #${j.id} queued again`); }}>Re-run</button>
+                    <Button type="button" variant="ghost" size="sm" className="px-2" onClick={() => { if (confirm("Run this job again? Steps that already took effect (HTTP calls, changes) will happen again.")) act(`/admin/recipes/jobs/${j.id}/rerun`, `Job #${j.id} queued again`); }}>Re-run</Button>
                   )}
                   {j.mode === "live" && j.status === "waiting" && (
                     <>
-                      <button className="underline underline-offset-4" onClick={() => act(`/admin/recipes/jobs/${j.id}/approve`, `Job #${j.id} approved`)}>Approve</button>
-                      <button className="underline underline-offset-4" onClick={() => act(`/admin/recipes/jobs/${j.id}/deny`, `Job #${j.id} denied`)}>Deny</button>
+                      <Button type="button" variant="ghost" size="sm" className="px-2" onClick={() => act(`/admin/recipes/jobs/${j.id}/approve`, `Job #${j.id} approved`)}>Approve</Button>
+                      <Button type="button" variant="ghost" size="sm" className="px-2" onClick={() => act(`/admin/recipes/jobs/${j.id}/deny`, `Job #${j.id} denied`)}>Deny</Button>
                     </>
                   )}
                   {j.mode === "live" && (j.status === "queued" || j.status === "running" || j.status === "waiting") && !j.cancel_requested && (
-                    <button className="underline underline-offset-4" onClick={() => act(`/admin/recipes/jobs/${j.id}/cancel`, `Job #${j.id} will stop`)}>Cancel</button>
+                    <Button type="button" variant="ghost" size="sm" className="px-2" onClick={() => act(`/admin/recipes/jobs/${j.id}/cancel`, `Job #${j.id} will stop`)}>Cancel</Button>
                   )}
-                  <button className="underline underline-offset-4" onClick={() => selectJob(j.id)}>Details</button></td>
+                  <Button type="button" variant="outline" size="sm" className="px-2" onClick={() => selectJob(j.id)}>Details</Button></div></td>
               </tr>
             ))}
-            {data && data.Resources.length === 0 && <tr><td className={td} colSpan={7}>No jobs yet.</td></tr>}
+            {data && data.Resources.length === 0 && <tr><td className={cn(td, "text-muted-foreground")} colSpan={7}>No jobs yet.</td></tr>}
           </tbody>
         </table>
+        </div>
       </CardContent></Card>
-      {data && <Pager page={page} pageSize={20} total={data.totalResults} onPage={setPage} />}
+      {data && <div className="[&>div]:flex-wrap [&>div]:gap-2"><Pager page={page} pageSize={20} total={data.totalResults} onPage={setPage} /></div>}
       {selectedJob !== null && <LinkedJobDetails key={selectedJob} jobId={selectedJob} onClose={() => selectJob(null)} />}
     </div>
   );
