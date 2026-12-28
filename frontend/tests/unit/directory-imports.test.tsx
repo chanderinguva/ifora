@@ -15,6 +15,8 @@ it("shows summary counts, unavailable counts, and the existing System Log filter
   const row = (await screen.findByText("2026-12-17 20:00:00")).closest("tr")!;
   expect(within(row).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["2026-12-17 20:00:00", "#1", "3", "1", "2", "No"]);
   expect(screen.getByText("2 recorded runs in this UTC window")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Recorded import summaries" })).toHaveAttribute("tabindex", "0");
+  expect(within(row).getByRole("cell", { name: "2" }).querySelector("span")).toHaveClass("text-warn");
   const unavailable = screen.getByText("Counts unavailable for this run").closest("tr")!;
   expect(within(unavailable).getByRole("cell", { name: "#2" })).toBeInTheDocument();
   expect(screen.getByRole("link")).toHaveAttribute("href", "/admin/audit?action=USERS_IMPORTED");
