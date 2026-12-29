@@ -176,77 +176,100 @@ export default function AuditPage() {
         <Button variant="outline" size="sm" onClick={exportCsv} data-testid="audit-export"><Download className="mr-1 h-4 w-4" /> Export CSV</Button>
       </PageHeader>
 
-      <div className="mb-3 flex flex-wrap items-end gap-2" data-testid="audit-filters">
-        <Input aria-label="Search events" placeholder="Search action, actor, IP, details…" className="w-72" value={f.q} onChange={(e) => set({ q: e.target.value })} />
-        <select aria-label="Filter by action" className={selectFieldClass + " w-56"} value={f.action} onChange={(e) => set({ action: e.target.value })}>
-          <option value="">All actions</option>
-          {actions.map((a) => <option key={a} value={a}>{a}</option>)}
-        </select>
-        <select ref={timeRangeSelect} aria-label="Time range" className={selectFieldClass + " w-44"} value={editingRange ? "custom" : f.range} onChange={(e) => {
-          if (e.target.value === "custom") setEditingRange(true);
-          else { clearCustom(); set({ range: e.target.value }); }
-        }}>
-          {RANGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          <option value="custom">Custom time range (UTC)</option>
-        </select>
-        {active && <Button variant="ghost" size="sm" onClick={() => { clearCustom(); setF(EMPTY); setPage(1); }}>Clear</Button>}
-        {active && !exact && <Button ref={saveFilterButton} variant="outline" size="sm" onClick={() => setNamingFilter(true)} data-testid="audit-save-filter"><Star className="mr-1 h-4 w-4" /> Save filter</Button>}
-      </div>
-      {editingRange && (
-        <form className="mb-4 rounded-lg border p-4" onSubmit={(event) => { event.preventDefault(); applyCustom(); }}>
-          <fieldset className="space-y-3" aria-describedby={rangeHint}>
-            <legend className="font-medium">Custom time range</legend>
-            <p id={rangeHint} className="text-sm text-muted-foreground">
-              Enter UTC dates and times as YYYY-MM-DD HH:mm, with optional seconds and milliseconds (for example, 2026-12-17 14:30:25.123).
-              Both boundaries are inclusive. Editing these fields does not change the log until you apply them.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-sm font-medium">From UTC
-                <Input type="text" placeholder="YYYY-MM-DD HH:mm" autoComplete="off" value={draftFrom}
-                  aria-invalid={rangeError !== null} aria-describedby={rangeError ? `${rangeHint} ${rangeMessage}` : rangeHint}
-                  onChange={(event) => { setDraftFrom(event.target.value); setRangeError(null); }} />
-              </label>
-              <label className="space-y-1 text-sm font-medium">Through UTC
-                <Input type="text" placeholder="YYYY-MM-DD HH:mm" autoComplete="off" value={draftThrough}
-                  aria-invalid={rangeError !== null} aria-describedby={rangeError ? `${rangeHint} ${rangeMessage}` : rangeHint}
-                  onChange={(event) => { setDraftThrough(event.target.value); setRangeError(null); }} />
-              </label>
+      <Card className="mb-4" data-testid="audit-filters">
+        <CardContent className="space-y-4 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-medium">Filter events</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              {active && <Button variant="ghost" size="sm" onClick={() => { clearCustom(); setF(EMPTY); setPage(1); }}>Clear</Button>}
+              {active && !exact && <Button ref={saveFilterButton} variant="outline" size="sm" onClick={() => setNamingFilter(true)} data-testid="audit-save-filter"><Star className="mr-1 h-4 w-4" /> Save filter</Button>}
             </div>
-            {rangeError && <p id={rangeMessage} role="alert" className="text-sm text-destructive">{rangeError}</p>}
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" type="submit">Apply range</Button>
-              <Button size="sm" type="button" variant="outline" onClick={() => { clearCustom(); timeRangeSelect.current?.focus(); }}>Clear custom range</Button>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+            <label className="min-w-0 space-y-1 text-sm font-medium sm:col-span-2 xl:col-span-1">Search events
+              <Input aria-label="Search events" placeholder="Search action, actor, IP, details…" value={f.q} onChange={(e) => set({ q: e.target.value })} />
+            </label>
+            <label className="min-w-0 space-y-1 text-sm font-medium">Action
+              <select aria-label="Filter by action" className={selectFieldClass} value={f.action} onChange={(e) => set({ action: e.target.value })}>
+                <option value="">All actions</option>
+                {actions.map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </label>
+            <label className="min-w-0 space-y-1 text-sm font-medium">Time range
+              <select ref={timeRangeSelect} aria-label="Time range" className={selectFieldClass} value={editingRange ? "custom" : f.range} onChange={(e) => {
+                if (e.target.value === "custom") setEditingRange(true);
+                else { clearCustom(); set({ range: e.target.value }); }
+              }}>
+                {RANGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                <option value="custom">Custom time range (UTC)</option>
+              </select>
+            </label>
+          </div>
+          {editingRange && (
+            <form className="rounded-lg border bg-muted/20 p-4" onSubmit={(event) => { event.preventDefault(); applyCustom(); }}>
+              <fieldset className="space-y-3" aria-describedby={rangeHint}>
+                <legend className="font-medium">Custom time range</legend>
+                <p id={rangeHint} className="text-sm text-muted-foreground">
+                  Enter UTC dates and times as YYYY-MM-DD HH:mm, with optional seconds and milliseconds (for example, 2026-12-17 14:30:25.123).
+                  Both boundaries are inclusive. Editing these fields does not change the log until you apply them.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 text-sm font-medium">From UTC
+                    <Input type="text" placeholder="YYYY-MM-DD HH:mm" autoComplete="off" value={draftFrom}
+                      aria-invalid={rangeError !== null} aria-describedby={rangeError ? `${rangeHint} ${rangeMessage}` : rangeHint}
+                      onChange={(event) => { setDraftFrom(event.target.value); setRangeError(null); }} />
+                  </label>
+                  <label className="space-y-1 text-sm font-medium">Through UTC
+                    <Input type="text" placeholder="YYYY-MM-DD HH:mm" autoComplete="off" value={draftThrough}
+                      aria-invalid={rangeError !== null} aria-describedby={rangeError ? `${rangeHint} ${rangeMessage}` : rangeHint}
+                      onChange={(event) => { setDraftThrough(event.target.value); setRangeError(null); }} />
+                  </label>
+                </div>
+                {rangeError && <p id={rangeMessage} role="alert" className="text-sm text-destructive">{rangeError}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" type="submit">Apply range</Button>
+                  <Button size="sm" type="button" variant="outline" onClick={() => { clearCustom(); timeRangeSelect.current?.focus(); }}>Clear custom range</Button>
+                </div>
+                {!exact && <p className="text-sm text-muted-foreground">Current window: {RANGES.find(([key]) => key === f.range)?.[1] ?? "Any time"}.</p>}
+              </fieldset>
+            </form>
+          )}
+          {exact && <div className="rounded-lg border bg-muted/20 space-y-1 p-3 text-sm">
+            <p role="status" className="break-words">Applied UTC range (inclusive): <time dateTime={exact.since}>{exact.since}</time> through <time dateTime={exact.until}>{exact.until}</time>.</p>
+            <p className="text-muted-foreground">Event timestamps still use your display time zone. Custom ranges aren’t saved; clear the custom range to save the other filters.</p>
+          </div>}
+          {namingFilter && !exact && <SaveFilterDialog onSave={saveFilter} onClose={closeSaveFilter} />}
+          {(f.target_type || f.target_id) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-sm">
+              <p className="min-w-0 break-words text-muted-foreground">Showing events for {f.target_type || "target"} #{f.target_id}.</p>
+              <button className="rounded px-1 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => set({ target_type: "", target_id: "" })}>Remove</button>
             </div>
-            {!exact && <p className="text-sm text-muted-foreground">Current window: {RANGES.find(([key]) => key === f.range)?.[1] ?? "Any time"}.</p>}
-          </fieldset>
-        </form>
-      )}
-      {exact && <div className="mb-4 space-y-1 text-sm">
-        <p role="status" className="break-words">Applied UTC range (inclusive): <time dateTime={exact.since}>{exact.since}</time> through <time dateTime={exact.until}>{exact.until}</time>.</p>
-        <p className="text-muted-foreground">Event timestamps still use your display time zone. Custom ranges aren’t saved; clear the custom range to save the other filters.</p>
-      </div>}
-      {namingFilter && !exact && <SaveFilterDialog onSave={saveFilter} onClose={closeSaveFilter} />}
-      {(f.target_type || f.target_id) && (
-        <p className="mb-3 text-sm text-muted-foreground">Showing events for {f.target_type || "target"} #{f.target_id}. <button className="underline" onClick={() => set({ target_type: "", target_id: "" })}>Remove</button></p>
-      )}
-      {Object.keys(saved).length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm" data-testid="audit-saved">
-          <span className="text-muted-foreground">Saved:</span>
-          {Object.entries(saved).map(([name, sf]) => (
-            <span key={name} className="inline-flex items-center rounded-full border">
-              <button className="px-3 py-1 hover:bg-accent" onClick={() => { clearCustom(); setF({ ...EMPTY, ...sf }); setPage(1); }}>{name}</button>
-              <button aria-label={`Delete saved filter ${name}`} className="px-2 py-1 hover:bg-accent" onClick={() => dropFilter(name)}><X className="h-3 w-3" /></button>
-            </span>
-          ))}
-          <span className="text-xs text-muted-foreground">(kept in this browser only)</span>
-        </div>
-      )}
+          )}
+          {Object.keys(saved).length > 0 && (
+            <div className="space-y-2 border-t pt-3 text-sm" data-testid="audit-saved">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <span className="font-medium">Saved filters</span>
+                <span className="text-xs text-muted-foreground">(kept in this browser only)</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(saved).map(([name, sf]) => (
+                  <span key={name} className="inline-flex max-w-full min-w-0 items-stretch rounded-lg border">
+                    <button className="min-w-0 break-words rounded-l-lg px-3 py-1.5 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => { clearCustom(); setF({ ...EMPTY, ...sf }); setPage(1); }}>{name}</button>
+                    <button aria-label={`Delete saved filter ${name}`} className="shrink-0 rounded-r-lg border-l px-2.5 py-1.5 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => dropFilter(name)}><X className="h-3 w-3" /></button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {error && <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert>}
       {note && <Alert className="mb-4" role="status"><AlertDescription>{note}</AlertDescription></Alert>}
       {!data && !error && <p role="status" className="mb-3 text-sm text-muted-foreground">Loading events…</p>}
       <Card>
-        <CardContent className="overflow-x-auto p-0">
+        <p className="border-b px-3 py-2 text-xs text-muted-foreground sm:hidden">Scroll horizontally to view all columns.</p>
+        <CardContent role="region" aria-label="System log events" tabIndex={0} className="overflow-x-auto rounded-xl p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <table className="w-full" data-testid="audit-table">
             <thead className="border-b">
               <tr><th className={th}>When</th><th className={th}>Actor</th><th className={th}>Action</th><th className={th}>Target</th><th className={th}>IP</th></tr>
