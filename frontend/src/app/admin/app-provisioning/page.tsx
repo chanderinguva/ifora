@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,10 +12,64 @@ import { Badge, PageHeader, fieldClass } from "@/components/bits";
 import { http } from "@/lib/http";
 import { DEFAULT_OPTIONS, type ProvApp, type ProvPreset } from "@/lib/provisioning";
 
-const status = (a: ProvApp) => (!a.enabled ? { t: "off", tone: "neutral" as const } : a.errors || a.failed_tasks ? { t: "needs attention", tone: "bad" as const } : { t: "active", tone: "good" as const });
+import { connectionEvidence, matchesEvidence, recordedCount, type EvidenceFilter } from "@/lib/provisioning-evidence";
+
+const evidenceFilters: { value: EvidenceFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "attention", label: "Needs attention" },
+  { value: "not-tested", label: "Not tested" },
+  { value: "enabled", label: "Enabled" },
+  { value: "off", label: "Off" },
+];
+const countLabel = (count: number | null) => count === null ? "Unknown" : count;
+
+function EvidenceCard({ a }: { a: ProvApp }) {
+  const e = connectionEvidence(a);
+  const outcome = e.test.state === "passed" ? "Last recorded test passed"
+    : e.test.state === "failed" ? "Last recorded test failed"
+    : e.test.state === "not-tested" ? "No recorded test result (not tested or reset)" : "Recorded test result unknown";
+  const metrics = [
+    { label: "Synced user links", value: e.synced },
+    { label: "Queued / running tasks", value: e.queued },
+    { label: "Failed tasks", value: e.failed },
+    { label: "Error links", value: e.errors },
+  ];
+  return (
+    <Link href={`/admin/app-provisioning/${a.id}`} prefetch={false} className="block min-w-0 rounded-lg border p-4 transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h3 className="min-w-0 break-words font-medium">{a.name}</h3>
+        <Badge tone={e.enabled === true ? "info" : "neutral"}>{e.enabled === true ? "On" : e.enabled === false ? "Off" : "Setting unknown"}</Badge>
+      </div>
+      <div className="mt-1 break-all text-xs text-muted-foreground">{a.kind === "scim" ? "SCIM 2.0" : a.kind === "rest" ? "REST gateway" : "Connection type unknown"} · {typeof a.base_url === "string" && a.base_url.trim() ? a.base_url : "URL unknown"}</div>
+      <div className="mt-3 space-y-3 rounded-md border bg-muted/20 p-3" data-testid="connection-evidence">
+        <div className="space-y-1">
+          <p className="text-sm font-medium break-words">{outcome}</p>
+          {"timestamp" in e.test && <time dateTime={e.test.timestamp.iso} className="block break-words text-xs tabular-nums text-muted-foreground">{e.test.timestamp.label}</time>}
+          {e.attention ? <Badge tone="bad">Needs attention</Badge>
+            : e.noRecordedFailures ? <span className="block text-xs text-muted-foreground">No recorded failures in snapshot</span>
+            : (e.test.state === "unknown" || e.failed === null || e.errors === null) && <span className="block text-xs text-muted-foreground">Evidence incomplete</span>}
+        </div>
+        <dl className="grid grid-cols-2 gap-3 border-t pt-3">
+          {metrics.map((metric) => (
+            <div key={metric.label} className="min-w-0">
+              <dt className="text-xs text-muted-foreground break-words">{metric.label}</dt>
+              <dd className="mt-0.5 break-words text-sm font-medium tabular-nums">{countLabel(metric.value)}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span>{countLabel(recordedCount(a.assigned_users))} users, {countLabel(recordedCount(a.assigned_groups))} groups assigned</span>
+        <span className="font-medium text-foreground">Review provisioning details →</span>
+      </div>
+    </Link>
+  );
+}
 
 export default function ProvisioningApps() {
   const [apps, setApps] = useState<ProvApp[] | null>(null);
+  const [listFailed, setListFailed] = useState(false);
+  const [filter, setFilter] = useState<EvidenceFilter>("all");
   const [presets, setPresets] = useState<ProvPreset[]>([]);
   const [available, setAvailable] = useState(true);
   const [canWrite, setCanWrite] = useState(false);
@@ -24,11 +78,19 @@ export default function ProvisioningApps() {
   const [form, setForm] = useState({ name: "", base_url: "", auth_type: "bearer", header_name: "", secret: "", client_id: "", token_url: "", scope: "", rest: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const load = useCallback(() => {
-    http<{ items: ProvApp[] }>("/admin/provisioning-apps").then((r) => setApps(r.items)).catch((e) => setMsg({ ok: false, text: e.message }));
-    http<{ items: ProvPreset[]; available: boolean }>("/admin/provisioning-apps/presets").then((r) => { setPresets(r.items); setAvailable(r.available); }).catch(() => {});
+  useEffect(() => {
+    let alive = true;
+    http<{ items: ProvApp[] }>("/admin/provisioning-apps").then((r) => {
+      if (!Array.isArray(r?.items) || r.items.some((a) => !a || !Number.isSafeInteger(a.id) || a.id <= 0 || typeof a.name !== "string")) {
+        throw new Error("Invalid list");
+      }
+      if (alive) { setApps(r.items); setListFailed(false); }
+    }).catch(() => { if (alive) { setApps(null); setListFailed(true); } });
+    http<{ items: ProvPreset[]; available: boolean }>("/admin/provisioning-apps/presets").then((r) => {
+      if (alive) { setPresets(r.items); setAvailable(r.available); }
+    }).catch(() => {});
+    return () => { alive = false; };
   }, []);
-  useEffect(load, [load]);
 
   function choose(p: ProvPreset) {
     setPreset(p);
@@ -55,6 +117,7 @@ export default function ProvisioningApps() {
     }
   }
 
+  const visibleApps = apps?.filter((a) => matchesEvidence(filter, connectionEvidence(a))) ?? [];
   return (
     <div>
       <PageHeader title="Provisioning apps">
@@ -113,29 +176,38 @@ export default function ProvisioningApps() {
         </Card>
       )}
 
-      {apps === null ? <p className="text-sm text-muted-foreground">Loading…</p> : apps.length === 0 ? (
-        <p className="text-sm text-muted-foreground" data-testid="no-apps">No applications yet.</p>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2" data-testid="app-list">
-          {apps.map((a) => {
-            const s = status(a);
-            return (
-              <Link key={a.id} href={`/admin/app-provisioning/${a.id}`} className="rounded-lg border p-4 hover:bg-accent/40">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium">{a.name}</span>
-                  <Badge tone={s.tone}>{s.t}</Badge>
-                </div>
-                <div className="mt-1 break-all text-xs text-muted-foreground">{a.kind === "scim" ? "SCIM 2.0" : "REST gateway"} · {a.base_url}</div>
-                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                  <span>{a.provisioned} provisioned</span><span>{a.assigned_users} users, {a.assigned_groups} groups assigned</span>
-                  {a.errors > 0 && <span className="text-bad">{a.errors} with errors</span>}
-                  {a.queued > 0 && <span>{a.queued} queued</span>}
-                </div>
-              </Link>
-            );
-          })}
+      <section aria-labelledby="connection-evidence-heading" className="space-y-4">
+        <div>
+          <h2 id="connection-evidence-heading" className="text-lg font-medium tracking-tight">Connection evidence</h2>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Last saved connection test and recorded task/link counts; not continuous monitoring or a live connection check.</p>
         </div>
-      )}
+        {listFailed ? (
+          <Alert variant="destructive" role="status"><AlertDescription>Could not load provisioning apps. Connection evidence is unavailable.</AlertDescription></Alert>
+        ) : apps === null ? (
+          <p className="text-sm text-muted-foreground" role="status">Loading…</p>
+        ) : apps.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="no-apps">No applications yet.</p>
+        ) : (
+          <>
+            <div role="group" aria-label="Filter connection evidence" className="flex flex-wrap gap-2">
+              {evidenceFilters.map(({ value, label }) => (
+                <Button key={value} type="button" size="sm" variant={filter === value ? "default" : "outline"} aria-pressed={filter === value}
+                  onClick={() => setFilter(value)}>
+                  {label} <span className="ml-1.5 tabular-nums">{apps.filter((a) => matchesEvidence(value, connectionEvidence(a))).length}</span>
+                </Button>
+              ))}
+            </div>
+            <p className="text-sm text-muted-foreground" role="status">{visibleApps.length} of {apps.length} loaded apps</p>
+            {visibleApps.length === 0 ? (
+              <p className="rounded-lg border p-4 text-sm text-muted-foreground">No applications match this filter.</p>
+            ) : (
+              <div className="grid gap-4 xl:grid-cols-2" data-testid="app-list">
+                {visibleApps.map((a) => <EvidenceCard key={a.id} a={a} />)}
+              </div>
+            )}
+          </>
+        )}
+      </section>
     </div>
   );
 }
