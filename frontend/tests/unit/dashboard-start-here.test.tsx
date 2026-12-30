@@ -12,6 +12,7 @@ vi.mock("@/components/auth-guard", () => ({ useCurrentUser: () => mocks.current 
 
 import UserHome from "@/app/dashboard/page";
 import { AppTiles } from "@/components/app-tiles";
+import { AppIcon } from "@/components/app-icon";
 
 const user = { id: 101, first_name: "Ada", mfa_enabled: false, passkey_count: 0, groups: [{ id: 2, name: "Engineering" }] };
 const alpha: MyApp = { id: 1, name: "Atlas", description: "Sample project workspace", sign_on_mode: "bookmark", launchable: true, has_icon: false };
@@ -92,6 +93,35 @@ describe("IFORA-85 dashboard Start here", () => {
     expect(screen.queryByTestId("tile-777")).not.toBeInTheDocument();
     expect(status()).toHaveTextContent("1 of 2 listed apps have a launch link");
     assertShortcut();
+  });
+
+  it("keeps neutral grid tile initials decorative with their existing names", async () => {
+    fixture({ prefs: fullOverview });
+    render(<UserHome />);
+    const atlas = await screen.findByRole("button", { name: "Open Atlas" });
+    const cedar = screen.getByRole("button", { name: "Cedar (no launch link)" });
+    const recent = screen.getByRole("button", { name: "Recent: Atlas" });
+    for (const [button, letter, name] of [[atlas, "A", "Atlas"], [cedar, "C", "Cedar"]] as const) {
+      const icon = button.querySelector("[data-initial]");
+      expect(icon).toHaveAttribute("data-initial", letter);
+      expect(icon).toHaveAttribute("aria-hidden", "true");
+      expect(icon?.textContent).toBe("");
+      expect(icon?.className).toContain("before:content-[attr(data-initial)]");
+      expect(button.textContent?.trim()).toBe(name);
+    }
+    expect(atlas).toBeEnabled();
+    expect(cedar).toBeDisabled();
+    // The existing recent chip remains deliberately outside the grid-tile fix.
+    expect(recent.querySelector("[data-initial]")).toBeNull();
+    expect(within(recent).getByText("A")).toHaveAttribute("aria-hidden", "true");
+    expect(reads().every(([, method]) => method === "GET")).toBe(true);
+  });
+
+  it("preserves the shared default fallback initial outside named app controls", () => {
+    render(<AppIcon path="/example/icon" name="  Brick" hasIcon={false} />);
+    const icon = screen.getByText("B");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon).not.toHaveAttribute("data-initial");
   });
 
   it("uses a distinct empty result, without a disabled or hidden launch recommendation", async () => {
