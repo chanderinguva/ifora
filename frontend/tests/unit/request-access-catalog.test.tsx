@@ -66,9 +66,28 @@ it("reveals a hidden catalog card when requesting again without submitting", asy
   const search = await screen.findByRole("searchbox");
   fireEvent.change(search, { target: { value: "billing" } });
   expect(screen.getByTestId("catalog-1")).not.toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Request Travel Planner again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Request again: Travel Planner" }));
   expect(search).toHaveValue("");
   expect(screen.getByLabelText(/Why do you need it/)).toHaveValue("Field visit");
+  expect(api.http.mock.calls).toEqual([["/me/access/catalog"], ["/me/access/requests"]]);
+});
+
+it("keeps the visible re-request label in each app-specific name for denied and canceled history", async () => {
+  api.http.mockImplementation(async (path: string) => ({
+    items: path === "/me/access/catalog" ? apps : [
+      ...history,
+      { ...history[0], id: 13, application_id: 3, application_name: "Billing", status: "canceled" },
+    ],
+  }));
+  render(<RequestAccess />);
+  const denied = await screen.findByRole("button", { name: "Request again: Travel Planner" });
+  const canceled = screen.getByRole("button", { name: "Request again: Billing" });
+  expect(denied).toHaveTextContent("Request again");
+  expect(canceled).toHaveTextContent("Request again");
+  expect(api.http.mock.calls).toEqual([["/me/access/catalog"], ["/me/access/requests"]]);
+  fireEvent.click(canceled);
+  expect(screen.getByTestId("catalog-3")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Send request" })).toBeVisible();
   expect(api.http.mock.calls).toEqual([["/me/access/catalog"], ["/me/access/requests"]]);
 });
 

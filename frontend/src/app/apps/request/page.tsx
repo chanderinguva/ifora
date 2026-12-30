@@ -329,7 +329,7 @@ function RequestAccessContent() {
                   <span className="flex items-center gap-2 text-muted-foreground">
                     {r.status === "pending" ? `Sent ${fmt(r.created_at)}${r.stages_total > 1 ? ` · step ${r.stage} of ${r.stages_total}` : ""}` : r.status === "approved" && r.expires_at ? `Approved, until ${fmt(r.expires_at)}` : r.decided_at ? `${r.status === "approved" ? "Approved" : r.status === "denied" ? "Denied" : "Closed"} ${fmt(r.decided_at)}` : fmt(r.created_at)}
                     {r.status === "pending" && <Button size="sm" variant="ghost" aria-label={`Cancel request for ${r.application_name}`} onClick={() => cancel(r)}>Cancel</Button>}
-                    {(r.status === "denied" || r.status === "canceled") && requestable(r.application_id) && <Button size="sm" variant="outline" aria-label={`Request ${r.application_name} again`} disabled={sending} onClick={() => again(r)}>Request again</Button>}
+                    {(r.status === "denied" || r.status === "canceled") && requestable(r.application_id) && <Button size="sm" variant="outline" aria-label={`Request again: ${r.application_name}`} disabled={sending} onClick={() => again(r)}>Request again</Button>}
                   </span>
                 </li>
               ))}

@@ -159,7 +159,7 @@ export function AppTiles({ startHere = false }: { startHere?: boolean } = {}) {
       <li key={a.id} className="group relative flex min-w-0 flex-col rounded-2xl border bg-card" data-testid={`tile-${a.id}`}>
         <button type="button" disabled={!a.launchable} onClick={() => launch(a)} aria-label={a.launchable ? `Open ${a.name}` : `${a.name} (no launch link)`}
           title={a.description ?? a.name} className="flex min-h-[168px] w-full flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-transparent px-6 py-8 text-center transition-colors hover:border-border hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60">
-          <span className="rounded-[20px] bg-card p-1.5 ring-1 ring-border"><AppIcon path={`/me/apps/${a.id}/icon`} name={a.name} hasIcon={a.has_icon} size={56} /></span>
+          <span className="rounded-[20px] bg-card p-1.5 ring-1 ring-border"><AppIcon path={`/me/apps/${a.id}/icon`} name={a.name} hasIcon={a.has_icon} size={56} decorativeInitial /></span>
           <span className="line-clamp-2 text-sm font-medium">{a.name}</span>
           {a.launchable && !organise && <ExternalLink aria-hidden className="h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />}
         </button>
