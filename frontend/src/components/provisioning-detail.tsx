@@ -11,7 +11,6 @@ import { Label } from "@/components/ui/label";
 import { Badge, PageHeader, fieldClass, fmt, td, th } from "@/components/bits";
 import { useCurrentUser } from "@/components/auth-guard";
 import { http, qs, type Page } from "@/lib/http";
-import { useDirty } from "@/lib/use-dirty";
 import { SaveButton } from "@/components/save-button";
 import { toBody, type ProvApp, type ProvOptions } from "@/lib/provisioning";
 import type { Group, User } from "@/lib/types";
@@ -33,6 +32,10 @@ function taskStatusLabel(status: string): string {
     case "failed": return "Failed";
     default: return status;
   }
+}
+
+function formFromApp(a: ProvApp) {
+  return { name: a.name, description: a.description ?? "", base_url: a.base_url, auth_type: a.auth_type, header_name: a.header_name ?? "", secret: "", client_id: a.client_id ?? "", token_url: a.token_url ?? "", scope: a.scope ?? "", rest: a.rest_config ? JSON.stringify(a.rest_config, null, 2) : "" };
 }
 
 export function ProvisioningDetail({ id, embedded = false, onRemoved, onAssignments }: { id: string; embedded?: boolean; onRemoved?: () => void; onAssignments?: () => void }) {
@@ -59,17 +62,12 @@ export function ProvisioningDetail({ id, embedded = false, onRemoved, onAssignme
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [section, setSection] = useState<"settings" | "groups">("settings");
 
-  const conn = useDirty({ form, opts }, app !== null);   // the connection settings and the attribute mapping are saved by separate buttons
-  const map = useDirty(rules, app !== null);
-  const { markClean: cleanConn } = conn;
-  const { markClean: cleanMap } = map;
   const apply = useCallback((a: ProvApp) => {
-    cleanConn(); cleanMap();
     setApp(a);
-    setForm({ name: a.name, description: a.description ?? "", base_url: a.base_url, auth_type: a.auth_type, header_name: a.header_name ?? "", secret: "", client_id: a.client_id ?? "", token_url: a.token_url ?? "", scope: a.scope ?? "", rest: a.rest_config ? JSON.stringify(a.rest_config, null, 2) : "" });
+    setForm(formFromApp(a));
     setOpts(a.options);
     setRules(a.mapping);
-  }, [cleanConn, cleanMap]);
+  }, []);
 
   // queued work finishes in the background, so these two lists are polled; the forms are not (a poll must never overwrite what is being typed)
   const refreshWork = useCallback(() => {
@@ -103,6 +101,11 @@ export function ProvisioningDetail({ id, embedded = false, onRemoved, onAssignme
   }
 
   if (!app || !opts) return <div className="text-sm text-muted-foreground">{msg ? msg.text : "Loading…"}</div>;
+
+  // Compare drafts with the last accepted app, not a later effect that can capture an early edit.
+  // The connection and mapping have separate Save controls; both use the same saved app snapshot.
+  const connectionDirty = JSON.stringify({ form, opts }) !== JSON.stringify({ form: formFromApp(app), opts: app.options });
+  const mappingDirty = JSON.stringify(rules) !== JSON.stringify(app.mapping);
 
   const save = (over: Record<string, unknown> = {}) => {
     let rest_config: unknown = app.rest_config;
@@ -176,7 +179,7 @@ export function ProvisioningDetail({ id, embedded = false, onRemoved, onAssignme
       {app.enabled && app.kind === "scim" && <div role="tablist" aria-label="Provisioning sections" className="mb-4 flex flex-wrap gap-2 border-b pb-3">
         <Button type="button" role="tab" aria-selected={section === "settings"} variant={section === "settings" ? "default" : "outline"} onClick={() => setSection("settings")}>Settings and mappings</Button>
         <Button type="button" role="tab" aria-selected={section === "groups"} variant={section === "groups" ? "default" : "outline"} onClick={() => {
-          if ((conn.dirty || map.dirty) && !window.confirm("There are unsaved settings. Opening group push keeps them, but saving group-push settings will reload saved configuration. Continue?")) return;
+          if ((connectionDirty || mappingDirty) && !window.confirm("There are unsaved settings. Opening group push keeps them, but saving group-push settings will reload saved configuration. Continue?")) return;
           setSection("groups");
         }}>Push Groups</Button>
       </div>}
@@ -284,7 +287,7 @@ export function ProvisioningDetail({ id, embedded = false, onRemoved, onAssignme
             {canEdit && (
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => setRules([...rules, { target: "", source: "" }])}>Add rule</Button>
-                <SaveButton dirty={map.dirty} size="sm" data-testid="save-mapping" onClick={() => run(async () => { apply(await save()); }, "Mapping saved")}>Save mapping</SaveButton>
+                <SaveButton dirty={mappingDirty} size="sm" data-testid="save-mapping" onClick={() => run(async () => { apply(await save()); }, "Mapping saved")}>Save mapping</SaveButton>
               </div>
             )}
           </div>
@@ -336,7 +339,7 @@ export function ProvisioningDetail({ id, embedded = false, onRemoved, onAssignme
             <div className="space-y-2"><Label htmlFor="d-rest">Gateway operations (JSON)</Label>
               <textarea id="d-rest" rows={14} spellCheck={false} disabled={!canEdit} className={`${fieldClass} h-auto font-mono text-xs`} value={form.rest} onChange={(e) => setForm({ ...form, rest: e.target.value })} /></div>
           )}
-          {canEdit ? <SaveButton dirty={conn.dirty} onClick={() => run(async () => { apply(await save()); }, "Saved")}>Save</SaveButton>
+          {canEdit ? <SaveButton dirty={connectionDirty} onClick={() => run(async () => { apply(await save()); }, "Saved")}>Save</SaveButton>
             : <p className="text-xs text-muted-foreground">Only super, organization and application administrators can change the connection.</p>}
         </CardContent>
       </Card>
