@@ -6,7 +6,7 @@ import { ShieldAlert } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge, PageHeader } from "@/components/bits";
 import { useCurrentUser } from "@/components/auth-guard";
-import { AppTiles } from "@/components/app-tiles";
+import { AppTiles, StartHere } from "@/components/app-tiles";
 import { RecentActivity } from "@/components/recent-activity";
 import { inAdminView } from "@/lib/roles";
 import { http } from "@/lib/http";
@@ -16,10 +16,26 @@ import type { User } from "@/lib/types";
 export default function UserHome() {
   const cu = useCurrentUser();
   const [me, setMe] = useState<User | null>(null);
+  const [profileLoaded, setProfileLoaded] = useState(false);
   useEffect(() => {
-    http<User>("/me/profile").then(setMe).catch(() => {});
+    let alive = true;
+    http<User>("/me/profile").then((profile) => {
+      if (alive) { setMe(profile); setProfileLoaded(true); }
+    }).catch(() => { if (alive) setProfileLoaded(true); });
+    return () => { alive = false; };
   }, []);
-  if (!me) return <div className="text-sm text-muted-foreground">Loading…</div>;
+  // Ignore a missing, malformed or stale profile rather than showing another caller's workspace.
+  const validProfile = me && me.id === cu.id && typeof me.first_name === "string" &&
+    (me.groups === undefined || (Array.isArray(me.groups) && me.groups.every((g) => g && Number.isSafeInteger(g.id) && typeof g.name === "string")));
+  if (!me || !validProfile) return (
+    <div className="max-w-7xl">
+      <PageHeader title="Your workspace" />
+      <section aria-labelledby="my-apps-h">
+        <h2 id="my-apps-h" className="mb-4 text-lg font-semibold">My apps</h2>
+        <StartHere apps={null} unavailable={profileLoaded} />
+      </section>
+    </div>
+  );
 
   const todo = [
     !((me.passkey_count ?? 0) > 0) && "Add a passkey: phishing-resistant sign-in with Touch ID, Windows Hello or a security key.",
@@ -35,7 +51,7 @@ export default function UserHome() {
       <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section aria-labelledby="my-apps-h">
           <h2 id="my-apps-h" className="mb-4 text-lg font-semibold">My apps</h2>
-          <AppTiles />
+          <AppTiles startHere />
         </section>
 
         <aside aria-label="Your account" className="space-y-4">
