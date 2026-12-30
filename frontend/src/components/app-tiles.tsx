@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, ExternalLink, KeyRound, Plus, Search, Settings2, Star, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Compass, ExternalLink, KeyRound, Plus, Search, Settings2, Star, Trash2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { AppIcon } from "@/components/app-icon";
 import { fieldClass } from "@/components/bits";
@@ -17,9 +18,73 @@ type Overview = { sections: Section[]; apps: Record<string, Pref>; recent: numbe
 const OLD_PINS = "if.pinned-apps";
 const NONE: Pref = { favorite: false, section_id: null, position: 0, last_launched_at: null };
 
+function validApps(value: unknown): value is MyApp[] {
+  if (!Array.isArray(value)) return false;
+  const ids = new Set<number>();
+  return value.every((a) => {
+    if (!a || !Number.isSafeInteger(a.id) || a.id <= 0 || ids.has(a.id) ||
+        typeof a.name !== "string" || (a.description !== null && typeof a.description !== "string") ||
+        typeof a.sign_on_mode !== "string" || typeof a.launchable !== "boolean" || typeof a.has_icon !== "boolean") return false;
+    ids.add(a.id);
+    return true;
+  });
+}
+
+/** Preferences can fail independently of the authoritative list; keep the last valid overview on failure. */
+function validOverview(value: Overview | null): value is Overview {
+  if (!value || !Array.isArray(value.sections) || !Array.isArray(value.recent) ||
+      !value.apps || typeof value.apps !== "object" || Array.isArray(value.apps)) return false;
+  const ids = new Set<number>();
+  return value.sections.every((s) => {
+    if (!s || !Number.isSafeInteger(s.id) || s.id <= 0 || ids.has(s.id) ||
+        typeof s.name !== "string" || !Number.isFinite(s.position)) return false;
+    ids.add(s.id);
+    return true;
+  }) && value.recent.every((id) => Number.isSafeInteger(id) && id > 0) &&
+    new Set(value.recent).size === value.recent.length &&
+    Object.values(value.apps).every((p) => p && typeof p.favorite === "boolean" &&
+      (p.section_id === null || Number.isSafeInteger(p.section_id)) && Number.isFinite(p.position));
+}
+
+/** Dashboard-only guidance; never initiates a request or an app launch. */
+export function StartHere({ apps, unavailable = false, onFindApp }: {
+  apps: MyApp[] | null;
+  unavailable?: boolean;
+  onFindApp?: () => void;
+}) {
+  const launchable = apps?.filter((a) => a.launchable === true).length ?? 0;
+  const canFind = !unavailable && launchable > 0 && !!onFindApp;
+  const guidance = unavailable ? "We couldn’t confirm which apps are available to you. You can still request or track access."
+    : apps === null ? "Checking which apps are available to you…"
+    : apps.length === 0 ? "No apps are currently listed for you. When an app becomes available, it will appear here."
+    : launchable === 0 ? "Your apps are listed below, but none has a launch link. You can request or track access if you need another app."
+    : `${launchable} of ${apps.length} listed ${apps.length === 1 ? "app has" : "apps have"} a launch link. Find an app below to choose what to open.`;
+  return (
+    <Card className="mb-6 border-primary/30" data-testid="start-here">
+      <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Compass aria-hidden="true" className="h-5 w-5" /></span>
+          <div className="min-w-0 space-y-1">
+            <h3 className="text-base font-semibold">Start here</h3>
+            <p role="status" className="text-sm text-muted-foreground">{guidance}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {canFind && <Button type="button" onClick={onFindApp} className="w-full sm:w-auto"><Search aria-hidden="true" className="mr-2 h-4 w-4" /> Find an app</Button>}
+          <Button asChild variant={canFind ? "outline" : "default"} className="w-full sm:w-auto">
+            <Link href="/apps/request" prefetch={false}>Request or track access <ArrowRight aria-hidden="true" className="ml-2 h-4 w-4" /></Link>
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 /** The signed-in user's applications: favourites, recently used, own sections, search. Preferences live on the server. */
-export function AppTiles() {
+export function AppTiles({ startHere = false }: { startHere?: boolean } = {}) {
   const [apps, setApps] = useState<MyApp[] | null>(null);
+  const [appsUnavailable, setAppsUnavailable] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [ov, setOv] = useState<Overview>({ sections: [], apps: {}, recent: [] });
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -27,7 +92,10 @@ export function AppTiles() {
   const [newSection, setNewSection] = useState("");
   const started = useRef(false);
 
-  const loadPrefs = useCallback(() => http<Overview>("/me/dashboard").then(setOv).catch((e) => setErr(e.message)), []);
+  const loadPrefs = useCallback(() => http<Overview>("/me/dashboard").then((overview) => {
+    if (startHere && !validOverview(overview)) throw new Error("Could not load your app preferences");
+    setOv(overview);
+  }).catch((e) => setErr(e.message)), [startHere]);
 
   useEffect(() => {
     if (started.current) return;
@@ -35,6 +103,7 @@ export function AppTiles() {
     (async () => {
       try {
         const r = await http<{ items: MyApp[] }>("/me/apps");
+        if (startHere && !validApps(r?.items)) throw new Error("Could not load your apps");
         setApps(r.items);
         // one-time move of the old browser-only pins to the account
         try {
@@ -43,9 +112,12 @@ export function AppTiles() {
           localStorage.removeItem(OLD_PINS);
         } catch { /* storage unavailable or import refused: nothing to move */ }
         await loadPrefs();
-      } catch (e) { setErr(e instanceof Error ? e.message : "Could not load your apps"); }
+      } catch (e) {
+        setAppsUnavailable(true);
+        setErr(e instanceof Error ? e.message : "Could not load your apps");
+      }
     })();
-  }, [loadPrefs]);
+  }, [loadPrefs, startHere]);
 
   const pref = (id: number) => ov.apps[String(id)] ?? NONE;
 
@@ -117,7 +189,7 @@ export function AppTiles() {
   }
 
   const grid = (list: MyApp[], id: string) => (
-    <ul className="grid grid-cols-1 items-stretch gap-4 min-[400px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4" data-testid={id}>{list.map((a) => tile(a))}{id === "my-apps" && !searching && (
+    <ul className="grid grid-cols-1 items-stretch gap-4 min-[400px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4" data-testid={id}>{list.map((a) => tile(a))}{id === "my-apps" && !searching && !startHere && (
       <li>
         <Link href="/apps/request" data-testid="add-apps-tile" className="flex h-full min-h-[132px] w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-4 text-center text-sm text-muted-foreground transition hover:border-primary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <Plus aria-hidden className="h-6 w-6" /> Add apps
@@ -132,18 +204,19 @@ export function AppTiles() {
   return (
     <div data-testid="app-tiles">
       {err && <Alert variant="destructive" className="mb-4" role="status"><AlertDescription>{err}</AlertDescription></Alert>}
+      {startHere && <StartHere apps={apps} unavailable={appsUnavailable} onFindApp={() => searchInput.current?.focus()} />}
       {hasApps && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <div className="relative min-w-[160px] max-w-xl flex-1">
             <Search className="pointer-events-none absolute left-4 top-3 h-5 w-5 text-muted-foreground" />
-            <Input aria-label="Search my apps" placeholder="Search your apps" className="h-11 rounded-full pl-11 text-base" value={q} onChange={(e) => setQ(e.target.value)} />
+            <Input ref={searchInput} aria-label="Search my apps" placeholder="Search your apps" className="h-11 rounded-full pl-11 text-base" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <Button type="button" variant={organise ? "default" : "outline"} size="sm" aria-pressed={organise} onClick={() => setOrganise((v) => !v)} data-testid="organise-toggle">
             <Settings2 className="mr-1 h-4 w-4" /> {organise ? "Done organizing" : "Organise"}
           </Button>
         </div>
       )}
-      {apps && apps.length === 0 && (
+      {apps && apps.length === 0 && !startHere && (
         <div className="rounded-2xl border-2 border-dashed p-8 text-center" data-testid="no-apps">
           <p className="text-sm text-muted-foreground">No applications have been assigned to you yet. When an administrator gives you access, they appear here.</p>
           <Link href="/apps/request" className="mt-3 inline-flex items-center gap-1 text-sm font-medium underline-offset-4 hover:underline"><Plus aria-hidden className="h-4 w-4" /> Request access to an app</Link>
