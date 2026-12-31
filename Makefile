@@ -22,8 +22,8 @@ GITLEAKS ?= gitleaks
 SEMGREP ?= semgrep
 TRIVY ?= trivy
 
-GATES_ALL := lint-py lint-sh types-py secrets sast-bandit sast-semgrep deps-py test-backend lint-web types-web deps-web no-workflows image-pins
-GATES_FAST := lint-py lint-sh types-py secrets lint-web types-web no-workflows image-pins
+GATES_ALL := lint-py lint-sh types-py secrets sast-bandit sast-semgrep deps-py test-backend lint-web types-web deps-web no-workflows image-pins public-api-reference
+GATES_FAST := lint-py lint-sh types-py secrets lint-web types-web no-workflows image-pins public-api-reference
 
 .PHONY: check check-fast hooks tools e2e images-scan lock test-web test-load $(GATES_ALL)
 
@@ -120,6 +120,10 @@ lock:
 test-backend:
 	@scripts/need.sh docker "install Docker Desktop"
 	scripts/test_backend.sh $(PYTEST_ARGS)
+
+# CI-free source check for the deliberately curated public v1 GET reference.
+public-api-reference:
+	python3 -B -m unittest discover -s scripts/tests -p test_public_api_reference_routes.py
 
 # ---- Frontend ---------------------------------------------------------------------------------------------------
 lint-web:
